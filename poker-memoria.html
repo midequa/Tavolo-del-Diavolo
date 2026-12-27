@@ -94,6 +94,9 @@ h1 span { color: var(--accent); }
 .crow .slot .st { font-size: clamp(14px, 4.5vw, 22px); }
 .ghost { border: 2px dashed rgba(247,235,224,.25); border-radius: 8px; aspect-ratio: 5/7; }
 
+/* il tavolo con le carte compare solo quando si distribuisce */
+.table[hidden] { display: none; }
+.check { display: flex; align-items: center; gap: 8px; }
 .panel { background: #2a1013; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .panel h2 { font-family: var(--display); font-size: 20px; margin: 0; }
 .panel p { margin: 0; color: var(--muted); line-height: 1.5; }
@@ -112,8 +115,6 @@ input[type=text] {
 .code { font-family: var(--display); font-size: 22px; color: var(--accent); letter-spacing: .12em; }
 .wa { background: #25d366 !important; color: #0b1a10 !important; }
 .link { font-size: 13px; overflow-wrap: anywhere; background: rgba(247,235,224,.06); border-radius: 8px; padding: 8px 10px; user-select: all; -webkit-user-select: all; }
-.players { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.check { display: flex; align-items: center; gap: 8px; }
 .results { display: flex; flex-direction: column; gap: 8px; }
 .res { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px 12px; border-radius: 10px; background: rgba(247,235,224,.06); }
 .res.win { background: rgba(127,224,160,.14); box-shadow: inset 0 0 0 2px var(--good); }
@@ -123,7 +124,7 @@ input[type=text] {
 .rules { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .rules summary { cursor: pointer; font-weight: 700; color: var(--fg); }
 @media (prefers-reduced-motion: reduce) { .cardx { transition: none; } }
-@media (max-width: 420px) { .players { grid-template-columns: 1fr; } .grid { gap: 7px; } .table { padding: 12px; } }
+@media (max-width: 420px) { .grid { gap: 7px; } .table { padding: 12px; } }
 </style>
 </head>
 <body>
@@ -133,7 +134,7 @@ input[type=text] {
     <div class="scores" id="scores"></div>
   </header>
 
-  <div class="table">
+  <div class="table" hidden>
     <div class="status"><span class="msg" id="msg">Prepara la partita</span><span class="timer" id="timer"></span><div class="tbar" id="tbar" hidden><i id="tfill"></i></div></div>
     <div class="grid" id="grid"></div>
     <div class="commons">
@@ -163,6 +164,7 @@ input[type=text] {
 
   const $ = id => document.getElementById(id);
   const grid = $('grid'), crow = $('crow'), panel = $('panel'), msg = $('msg'), timerEl = $('timer'), scoresEl = $('scores');
+  const tableEl = document.querySelector('.table'), showTable = v => { tableEl.hidden = !v; };
   const statusEl = timerEl.parentNode, tbar = $('tbar'), tfill = $('tfill');
   // mostra quanto manca (in millisecondi) alla fine dei 20 secondi; null = nessun conto in corso
   function drawTimer(ms) {
@@ -174,7 +176,6 @@ input[type=text] {
   }
 
   let state = {
-    players: [{ name: 'Giocatore 1', cpu: false, wins: 0 }, { name: 'Diavolo (CPU)', cpu: true, wins: 0 }],
     sixteen: [], commons: [], picks: {}, turn: 0, phase: 'setup', timer: null
   };
 
@@ -251,155 +252,29 @@ input[type=text] {
     }
     crow.innerHTML = html;
   }
-  function renderScores() {
-    scoresEl.innerHTML = state.players.map(p => `<span>${esc(p.name)} <b>${p.wins}</b></span>`).join('');
-  }
   const esc = s => s.replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
   // ---------- fasi ----------
+  // all'apertura si va dritti al gioco online: ognuno gioca dal suo telefono
   function setup() {
     state.phase = 'setup'; clearInterval(state.timer); drawTimer(null);
-    msg.textContent = 'Prepara la partita';
-    state.sixteen = buildDeck().slice(0, 16); state.commons = [];
-    renderGrid('down'); renderCommons(); renderScores();
-    const humans = state.players.filter(p => !p.cpu);
-    const hasCpu = state.players.some(p => p.cpu);
-    panel.innerHTML = `
-      ${onlineOK ? `<h2>Ognuno dal suo telefono</h2>
-      <p>Crea un tavolo e manda il link agli amici su WhatsApp: lo aprono, scrivono il nome e giocate. Hai ricevuto un link? Aprilo e basta.</p>
-      <div class="row"><button id="online">Gioca online</button></div>
-      <hr style="border:0;border-top:1px solid rgba(247,235,224,.15);width:100%;margin:4px 0">` : ''}
-      <h2>Su un solo telefono</h2>
-      <p>Scrivi i nomi dei giocatori (lascia vuoto per escluderlo). Se siete più di uno, passatevi il telefono a turno.</p>
-      <div class="players">
-        ${[0, 1, 2, 3].map(i => `<input type="text" id="p${i}" maxlength="16" placeholder="Giocatore ${i + 1}" value="${humans[i] ? esc(humans[i].name) : ''}">`).join('')}
-      </div>
-      <label class="check"><input type="checkbox" id="cpu" ${hasCpu ? 'checked' : ''}> Gioca anche il Diavolo (computer)</label>
-      <div class="row"><button class="${onlineOK ? 'sec' : ''}" id="go">Inizia: 20 secondi per memorizzare</button></div>`;
-    if (onlineOK) $('online').onclick = () => enterOnline();
-    $('go').onclick = () => {
-      const old = state.players;
-      const names = [0, 1, 2, 3].map(i => $('p' + i).value.trim()).filter(Boolean);
-      if (!names.length && !$('cpu').checked) names.push('Giocatore 1');
-      if (!names.length) names.push('Giocatore 1');
-      const players = names.map(n => ({ name: n, cpu: false, wins: (old.find(o => o.name === n && !o.cpu) || {}).wins || 0 }));
-      if ($('cpu').checked) players.push({ name: 'Diavolo (CPU)', cpu: true, wins: (old.find(o => o.cpu) || {}).wins || 0 });
-      state.players = players;
-      memorize();
-    };
-  }
-
-  function memorize() {
-    state.phase = 'memo';
-    state.sixteen = buildDeck().slice(0, 16);
-    state.deckRest = null;
-    renderScores(); renderGrid('up'); renderCommons();
-    msg.textContent = 'Memorizza le carte!';
-    const end = Date.now() + MEMO_SECONDS * 1000; drawTimer(MEMO_SECONDS * 1000);
-    panel.innerHTML = `<p>Ricorda dove si trova ogni carta. Tra poco verranno girate e segnate con le lettere da A a P.</p>
-      <div class="row"><button class="sec" id="ready">Ho memorizzato, gira le carte</button></div>`;
-    $('ready').onclick = flip;
-    clearInterval(state.timer);
-    state.timer = setInterval(() => { const left = end - Date.now(); drawTimer(left); if (left <= 0) flip(); }, 200);
-  }
-
-  function flip() {
-    clearInterval(state.timer); drawTimer(null);
-    // le 3 comuni vengono estratte dal resto dei due mazzi
-    const deck = buildDeck();
-    const used = state.sixteen.slice();
-    const rest = [];
-    for (const c of deck) {
-      const k = used.findIndex(u => u.r === c.r && u.s === c.s);
-      if (k >= 0) used.splice(k, 1); else rest.push(c);
+    showTable(false); scoresEl.innerHTML = '';
+    if (!onlineOK) {
+      msg.textContent = 'Gioco online';
+      panel.innerHTML = `<h2>Non riesco a collegarmi</h2>
+        <p>Il gioco online non si è caricato. Controlla la connessione a internet e ricarica la pagina.</p>
+        <div class="row"><button id="reload">Ricarica</button></div>`;
+      $('reload').onclick = () => location.reload();
+      return;
     }
-    state.commons = rest.slice(0, 3);
-    state.picks = {}; state.turn = 0;
-    renderGrid('down'); renderCommons();
-    // CPU sceglie subito, con memoria imperfetta
-    state.players.forEach((p, idx) => { if (p.cpu) state.picks[idx] = cpuPick(); });
-    nextTurn();
+    enterOnline();
   }
 
-  function cpuPick() {
-    // ricorda ogni carta con probabilità 60%, altrimenti la confonde con una carta casuale
-    const belief = state.sixteen.map(c => Math.random() < 0.6 ? c : { r: 2 + Math.floor(Math.random() * 13), s: SUITS[Math.floor(Math.random() * 4)][0] });
-    let best = null, bp = [0, 1];
-    for (let a = 0; a < 16; a++) for (let b = a + 1; b < 16; b++) {
-      const ev = evaluate([...state.commons, belief[a], belief[b]]);
-      if (!best || cmp(ev.score, best.score) > 0) { best = ev; bp = [a, b]; }
-    }
-    return bp;
-  }
-
-  function humanIdx() { return state.players.map((p, i) => p.cpu ? -1 : i).filter(i => i >= 0); }
-
-  function nextTurn() {
-    const hs = humanIdx();
-    if (state.turn >= hs.length) return reveal();
-    const idx = hs[state.turn], p = state.players[idx];
-    state.current = [];
-    renderGrid('down');
-    if (hs.length > 1) {
-      msg.textContent = `Turno di ${p.name}`;
-      panel.innerHTML = `<h2>Tocca a ${esc(p.name)}</h2><p>Gli altri giocatori non guardino lo schermo.</p>
-        <div class="row"><button id="start">Sono ${esc(p.name)}, scelgo</button></div>`;
-      $('start').onclick = () => pickScreen(idx);
-    } else pickScreen(idx);
-  }
-
-  function pickScreen(idx) {
-    state.phase = 'pick'; state.current = []; state.pickFor = idx;
-    msg.textContent = `${state.players[idx].name}: scegli 2 carte coperte`;
-    renderGrid('pick'); updatePickPanel();
-  }
   function pickToggle(i) {
     const s = state.current, k = s.indexOf(i);
     if (k >= 0) s.splice(k, 1); else if (s.length < 2) s.push(i); else { s.shift(); s.push(i); }
-    if (online) return renderOnline();
-    renderGrid('pick'); updatePickPanel();
+    renderOnline();
   }
-  function updatePickPanel() {
-    const s = state.current;
-    panel.innerHTML = `<p>Tocca due carte coperte. Insieme alle 3 carte comuni formeranno il tuo punto.</p>
-      <div class="row"><span class="lbl">Scelta:</span> <b>${s.length ? s.map(i => LETTERS[i]).join(' + ') : 'nessuna'}</b></div>
-      <div class="row"><button id="conf" ${s.length === 2 ? '' : 'disabled'}>Conferma ${s.length === 2 ? s.map(i => LETTERS[i]).join(' + ') : ''}</button></div>`;
-    $('conf').onclick = () => {
-      state.picks[state.pickFor] = s.slice();
-      state.turn++;
-      nextTurn();
-    };
-  }
-
-  function reveal() {
-    state.phase = 'reveal';
-    renderGrid('reveal');
-    const res = state.players.map((p, idx) => {
-      const pick = state.picks[idx];
-      const two = pick.map(i => state.sixteen[i]);
-      const ev = evaluate([...state.commons, ...two]);
-      return { p, idx, pick, two, ev };
-    });
-    let best = res[0];
-    res.forEach(r => { if (cmp(r.ev.score, best.ev.score) > 0) best = r; });
-    const winners = res.filter(r => cmp(r.ev.score, best.ev.score) === 0);
-    winners.forEach(w => w.p.wins++);
-    renderScores();
-    const top = winners[0];
-    renderCommons(top.pick.map((i, k) => ({ c: top.two[k], l: LETTERS[i] })));
-    msg.textContent = winners.length > 1 ? 'Pareggio!' : `Vince ${top.p.name}!`;
-    res.sort((a, b) => cmp(b.ev.score, a.ev.score));
-    panel.innerHTML = `<h2>${winners.length > 1 ? 'Pareggio tra ' + winners.map(w => esc(w.p.name)).join(' e ') : 'Vince ' + esc(top.p.name)}</h2>
-      <div class="results">${res.map(r => `
-        <div class="res${winners.includes(r) ? ' win' : ''}">
-          <span class="nm">${esc(r.p.name)}</span><span class="hand">${r.ev.name}</span>
-          <span class="cards">Ha scelto ${r.pick.map((i, k) => `${LETTERS[i]} (${label(r.two[k])})`).join(' e ')}</span>
-        </div>`).join('')}</div>
-      <div class="row"><button id="again">Nuova mano</button><button class="sec" id="cfg">Cambia giocatori</button></div>`;
-    $('again').onclick = memorize;
-    $('cfg').onclick = setup;
-  }
-
   // ================= GIOCO ONLINE (telefono a telefono, con codice tavolo) =================
   // Chi crea il tavolo ("host") tiene lo stato della partita; gli altri telefoni si collegano a lui.
   // Ogni giocatore ha un id stabile (pid) che sopravvive a ricarica della pagina e ricollegamenti,
@@ -463,7 +338,7 @@ input[type=text] {
     };
   }
   function invited() {
-    msg.textContent = 'Sei invitato';
+    msg.textContent = 'Sei invitato'; showTable(false);
     panel.innerHTML = `<h2>Ti hanno invitato al tavolo</h2>
       <p>Tavolo <b class="code">${inviteCode}</b>. Scrivi il tuo nome e tocca Entra.</p>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" autocomplete="nickname" value="${esc(nick())}">
@@ -481,14 +356,13 @@ input[type=text] {
   }
 
   function enterOnline() {
-    msg.textContent = 'Gioco online'; drawTimer(null);
-    panel.innerHTML = `<h2>Gioco online</h2>
+    msg.textContent = 'Gioco online'; drawTimer(null); showTable(false);
+    panel.innerHTML = `<h2>Gioca online</h2>
+      <p>Ognuno gioca dal suo telefono. Crea un tavolo e manda il link agli amici su WhatsApp: lo aprono, scrivono il nome e giocate. Hai ricevuto un link? Aprilo e basta.</p>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">
       <div class="row"><button id="host">Crea un tavolo</button></div>
       <p>Hai solo il codice di 4 lettere? Scrivilo qui:</p>
-      <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="sec" id="join">Entra</button></div>
-      <div class="row"><button class="sec" id="back">Indietro</button></div>`;
-    $('back').onclick = setup;
+      <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="sec" id="join">Entra</button></div>`;
     $('host').onclick = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); createTable(n); };
     $('join').onclick = () => {
       const n = $('nick').value.trim() || 'Giocatore'; saveNick(n);
@@ -517,7 +391,7 @@ input[type=text] {
     if (!fresh(s)) { store.del('pm-host'); return setup(); }
     Object.assign(H, s.H, { conns: {} });
     const now = Date.now();
-    Object.entries(H.players).forEach(([id, p]) => { if (id !== 'host') { p.online = false; p.offSince = now; } else p.online = true; });
+    Object.entries(H.players).forEach(([id, p]) => { if (id !== 'host' && id !== CPU) { p.online = false; p.offSince = now; } else p.online = true; });
     openHost(0, true);
   }
   function saveHost() {
@@ -552,6 +426,19 @@ input[type=text] {
     startTick();
   }
 
+  // il Diavolo: giocatore del computer che chi ha creato il tavolo può aggiungere per rendere la partita più difficile
+  const CPU = 'cpu';
+  function cpuPick() {
+    // ricorda ogni carta con probabilità 60%, altrimenti la confonde con una carta casuale
+    const belief = H.sixteen.map(c => Math.random() < 0.6 ? c : { r: 2 + Math.floor(Math.random() * 13), s: SUITS[Math.floor(Math.random() * 4)][0] });
+    let best = null, bp = [0, 1];
+    for (let a = 0; a < 16; a++) for (let b = a + 1; b < 16; b++) {
+      const ev = evaluate([...H.commons, belief[a], belief[b]]);
+      if (!best || cmp(ev.score, best.score) > 0) { best = ev; bp = [a, b]; }
+    }
+    return bp;
+  }
+
   function markOffline(pid) {
     const p = H.players[pid];
     if (p && p.online) { p.online = false; p.offSince = Date.now(); }
@@ -564,10 +451,11 @@ input[type=text] {
     if (m.type === 'join') {
       if (!conn) return;
       let pid = String(m.pid || conn.peer).slice(0, 24);
+      if (pid === CPU || pid === 'host') return;
       const name = String(m.name || 'Giocatore').slice(0, 16);
       if (!H.players[pid]) {
         // nuovo id ma stesso nome di un giocatore scollegato (es. ha chiuso la scheda): riprende il suo posto
-        const old = Object.keys(H.players).find(id => id !== 'host' && !H.players[id].online && H.players[id].name === name);
+        const old = Object.keys(H.players).find(id => id !== 'host' && id !== CPU && !H.players[id].online && H.players[id].name === name);
         if (old) {
           H.players[pid] = H.players[old]; delete H.players[old];
           H.inRound = H.inRound.map(id => id === old ? pid : id);
@@ -594,6 +482,14 @@ input[type=text] {
       H.round++; H.dealtAt = Date.now(); H.sixteen = deck.slice(0, 16); H.commons = deck.slice(16, 19);
       H.inRound = Object.keys(H.players).filter(id => H.players[id].online);
       H.picks = {}; H.revealed = false;
+      if (H.inRound.includes(CPU)) H.picks[CPU] = cpuPick();
+    } else if (m.type === 'cpu') {
+      if (from !== 'host') return;
+      if (m.on && !H.players[CPU]) H.players[CPU] = { name: 'Diavolo (computer)', wins: H.cpuWins || 0, online: true };
+      else if (!m.on && H.players[CPU]) {
+        H.cpuWins = H.players[CPU].wins; delete H.players[CPU];
+        if (!H.revealed) { H.inRound = H.inRound.filter(id => id !== CPU); delete H.picks[CPU]; }
+      } else return;
     } else if (m.type === 'pick') {
       if (m.round !== H.round || H.revealed || !H.inRound.includes(from) || H.picks[from]) return;
       const p = (m.picks || []).map(Number);
@@ -621,7 +517,7 @@ input[type=text] {
     const now = Date.now();
     let changed = false;
     Object.entries(H.players).forEach(([id, p]) => {
-      if (id === 'host') return;
+      if (id === 'host' || id === CPU) return;
       if (p.online && now - (p.lastSeen || 0) > STALE_MS) { markOffline(id); changed = true; }
     });
     if (H.round && !H.revealed) {
@@ -653,7 +549,7 @@ input[type=text] {
     joinCode = code; joinName = name; everConnected = false; retries = 0;
     store.set('pm-join', { ts: Date.now(), code, name });
     online = true; state.phase = 'online'; isHost = false; myId = myPid();
-    panel.innerHTML = `<p>Mi collego al tavolo ${esc(code)}…</p>`;
+    showTable(false); panel.innerHTML = `<p>Mi collego al tavolo ${esc(code)}…</p>`;
     connectHost();
     startTick();
   }
@@ -772,20 +668,23 @@ input[type=text] {
       const b = $('exit'); if (b) b.onclick = () => { leaveOnline(); setup(); };
       const r = $('redeal'); if (r) r.onclick = () => act({ type: 'deal', round: pub.round });
     };
+    const cpuBox = isHost ? `<label class="check"><input type="checkbox" id="cpu" ${pub.players[CPU] ? 'checked' : ''}> Gioca anche il Diavolo (computer): una difficoltà in più</label>` : '';
+    const bindCpu = () => { const c = $('cpu'); if (c) c.onchange = () => act({ type: 'cpu', on: c.checked }); };
     const codeLine = `<p>Codice del tavolo: <b style="font-family:var(--display);font-size:22px;color:var(--accent);letter-spacing:.12em">${esc(pub.code || '')}</b></p>`;
     const ph = phaseOnline();
     if (ph !== 'memo') drawTimer(null);
 
     if (ph === 'lobby') {
       state.sixteen = []; state.commons = []; grid.innerHTML = ''; renderCommons();
-      msg.textContent = 'Tavolo online';
+      msg.textContent = 'Tavolo online'; showTable(false);
       panel.innerHTML = `<h2>Al tavolo</h2>${codeLine}
         ${inviteHtml(pub.code)}
         <p>Seduti: ${ids.map(id => esc(nameOf(id))).join(', ')}</p>
+        ${cpuBox}
         <div class="row"><button id="deal">Distribuisci le carte</button>${exitBtn}</div>`;
-      $('deal').onclick = () => act({ type: 'deal', round: pub.round }); bindInvite(pub.code); bindExit(); return;
+      $('deal').onclick = () => act({ type: 'deal', round: pub.round }); bindInvite(pub.code); bindExit(); bindCpu(); return;
     }
-    state.sixteen = pub.sixteen; state.commons = pub.commons;
+    state.sixteen = pub.sixteen; state.commons = pub.commons; showTable(true);
     const round = pub.round;
 
     if (ph === 'spectator') {
@@ -851,8 +750,9 @@ input[type=text] {
           <span class="nm">${esc(r.name)}${r.id === myId ? ' (tu)' : ''}</span><span class="hand">${r.ev.name}</span>
           <span class="cards">Ha scelto ${r.pick.map((i, k) => `${LETTERS[i]} (${label(r.two[k])})`).join(' e ')}</span>
         </div>`).join('')}</div>
+      ${cpuBox}
       <div class="row"><button id="again">Nuova mano</button>${exitBtn}</div>`;
-    $('again').onclick = () => act({ type: 'deal', round }); bindExit();
+    $('again').onclick = () => act({ type: 'deal', round }); bindExit(); bindCpu();
   }
 
   // dopo una ricarica della pagina si torna da soli al tavolo in corso
