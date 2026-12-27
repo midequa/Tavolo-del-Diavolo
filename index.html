@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tavolo del Diavolo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;600;700&display=swap">
+<style>
+:root {
+  --bg: #1a0a0c; --panel: #2a1013; --felt: #4a1016; --fg: #f7ebe0; --muted: #c9a99c; --accent: #ffb23e; --ink: #1d1416;
+  --display: "Bricolage Grotesque", "Arial Black", system-ui, sans-serif;
+  --body: "Figtree", system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); padding: 32px max(16px, env(safe-area-inset-left, 0px)) 40px; }
+.wrap { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+h1 { font-family: var(--display); font-weight: 800; font-size: clamp(30px, 8vw, 46px); margin: 0; line-height: 1.05; }
+h1 span { color: var(--accent); }
+.lead { color: var(--muted); margin: 8px 0 0; line-height: 1.5; }
+.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.game {
+  display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 16px; text-decoration: none; color: var(--fg);
+  background: radial-gradient(ellipse at 30% 0%, var(--felt), var(--panel)); box-shadow: inset 0 0 0 2px rgba(255,178,62,.25);
+  transition: transform .15s, box-shadow .15s;
+}
+a.game:hover, a.game:focus-visible { transform: translateY(-2px); box-shadow: inset 0 0 0 2px var(--accent); outline: none; }
+.game h2 { font-family: var(--display); font-size: 22px; margin: 0; }
+.game p { margin: 0; color: var(--muted); line-height: 1.45; font-size: 14px; }
+.tags { display: flex; gap: 6px; flex-wrap: wrap; }
+.tag { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(247,235,224,.1); }
+.play { margin-top: 4px; align-self: flex-start; font-weight: 700; color: var(--ink); background: var(--accent); border-radius: 999px; padding: 8px 18px; }
+.soon { background: transparent; box-shadow: inset 0 0 0 2px rgba(247,235,224,.15); border-style: dashed; }
+.soon h2 { color: var(--muted); }
+.cards { font-size: 26px; letter-spacing: 2px; }
+.cards .r { color: #e2364a; }
+@media (prefers-reduced-motion: reduce) { .game { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Tavolo del <span>Diavolo</span></h1>
+    <p class="lead">Giochi semplici da fare con gli amici, ognuno dal proprio telefono.</p>
+  </header>
+  <main class="games">
+    <a class="game" href="poker-memoria.html">
+      <div class="cards">♠<span class="r">♥</span>♣<span class="r">♦</span></div>
+      <h2>Poker a Memoria</h2>
+      <p>Memorizza 16 carte in 20 secondi, poi scegli 2 carte coperte che con 3 carte comuni fanno il miglior punto di poker.</p>
+      <div class="tags"><span class="tag">Carte</span><span class="tag">1–8 giocatori</span><span class="tag">Online</span></div>
+      <span class="play">Gioca</span>
+    </a>
+    <a class="game" href="il-piu-basso.html">
+      <div class="cards">1 · 2 · 3</div>
+      <h2>Il Solitario Più Basso</h2>
+      <p>Mostra 2 carte, giocane una in segreto: vince il numero più basso che nessun altro ha giocato.</p>
+      <div class="tags"><span class="tag">Carte</span><span class="tag">3–8 giocatori</span><span class="tag">Online</span></div>
+      <span class="play">Gioca</span>
+    </a>
+    <div class="game soon">
+      <h2>Prossimo gioco</h2>
+      <p>In arrivo.</p>
+    </div>
+  </main>
+</div>
+</body>
+</html>
