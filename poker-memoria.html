@@ -81,7 +81,7 @@ h1 span { color: var(--accent); }
   display: flex; align-items: center; justify-content: center;
 }
 .slot .tag { display: none; }
-.slot.down .tag, .slot.revealed .tag {
+.slot.revealed .tag {
   display: block; position: absolute; top: -7px; right: -5px; z-index: 2;
   background: var(--accent); color: var(--ink); font: 700 11px var(--body); border-radius: 999px; padding: 2px 6px;
 }
@@ -169,17 +169,18 @@ input[type=text] {
   const LETTERS = 'ABCDEFGHIJKLMNOP'.split('');
   const HANDS = ['Carta alta', 'Coppia', 'Doppia coppia', 'Tris', 'Scala', 'Colore', 'Full', 'Poker', 'Scala colore', 'Cinque uguali'];
   const MEMO_SECONDS = 20;
+  const PICK_SECONDS = 10;   // tempo per scegliere le 2 carte coperte, dopo i 20 secondi per memorizzare
 
   const $ = id => document.getElementById(id);
   const grid = $('grid'), crow = $('crow'), panel = $('panel'), msg = $('msg'), timerEl = $('timer'), scoresEl = $('scores');
   const tableEl = document.querySelector('.table'), showTable = v => { tableEl.hidden = !v; };
   const statusEl = timerEl.parentNode, tbar = $('tbar'), tfill = $('tfill');
   // mostra quanto manca (in millisecondi) alla fine dei 20 secondi; null = nessun conto in corso
-  function drawTimer(ms) {
+  function drawTimer(ms, total = MEMO_SECONDS) {
     if (ms == null) { timerEl.textContent = ''; tbar.hidden = true; statusEl.classList.remove('live', 'hurry'); return; }
     const sec = Math.max(0, Math.ceil(ms / 1000));
     timerEl.textContent = sec + 's'; tbar.hidden = false;
-    tfill.style.width = Math.max(0, Math.min(100, ms / (MEMO_SECONDS * 1000) * 100)) + '%';
+    tfill.style.width = Math.max(0, Math.min(100, ms / (total * 1000) * 100)) + '%';
     statusEl.classList.add('live'); statusEl.classList.toggle('hurry', sec <= 5);
   }
 
@@ -289,7 +290,7 @@ input[type=text] {
   // così non perde il posto né le vittorie.
   let onlineOK = typeof Peer !== 'undefined', online = false;
   let peer = null, isHost = false, hostConn = null, myId = null, pub = null;
-  let seenRound = null, memoEnd = 0, memoSkip = false, myPicks = null, tick = null, sentPick = false;
+  let seenRound = null, memoEnd = 0, pickEnd = 0, pickAll = 0, inAtStart = false, memoSkip = false, myPicks = null, tick = null, sentPick = false;
   let lastData = 0, everConnected = false, retryTimer = null, retries = 0, joinCode = null, joinName = null, wakeLock = null;
   const PREFIX = 'pokermemoria-v1-';
   const PING_MS = 3000;      // ogni quanto host e giocatori si danno un segno di vita
@@ -529,7 +530,9 @@ input[type=text] {
       if (p.online && now - (p.lastSeen || 0) > STALE_MS) { markOffline(id); changed = true; }
     });
     if (H.round && !H.revealed) {
-      const keep = H.inRound.filter(id => { const p = H.players[id]; return H.picks[id] || !p || p.online || now - (p.offSince || now) < GRACE_MS; });
+      // tempo scaduto (con 2 s di margine per le scelte in viaggio): chi non ha scelto salta la mano
+      const late = now > H.dealtAt + (MEMO_SECONDS + PICK_SECONDS) * 1000 + 2000;
+      const keep = H.inRound.filter(id => { const p = H.players[id]; return H.picks[id] || (!late && (!p || p.online || now - (p.offSince || now) < GRACE_MS)); });
       if (keep.length !== H.inRound.length) { H.inRound = keep; checkReveal(); changed = true; }
     }
     if (changed || now - (H.lastCast || 0) >= PING_MS) broadcast();
@@ -541,6 +544,7 @@ input[type=text] {
     const base = {
       code: H.code, round: H.round, sixteen: H.sixteen, commons: H.commons, inRound: H.inRound,
       memoLeft: H.round ? Math.max(0, H.dealtAt + MEMO_SECONDS * 1000 - now) : 0,
+      pickLeft: H.round ? Math.max(0, H.dealtAt + (MEMO_SECONDS + PICK_SECONDS) * 1000 - now) : 0,
       players: Object.fromEntries(Object.entries(H.players).map(([id, p]) => [id, { name: p.name, wins: p.wins, online: p.online, ready: !!H.picks[id] }])),
       // le scelte partono verso i telefoni solo quando tutti hanno scelto
       reveal: H.revealed ? H.picks : null
@@ -620,7 +624,13 @@ input[type=text] {
         }
       }
       if (!pub) return;
-      const p = phaseOnline(); if (p === 'memo' || p !== lastPh) renderOnline(); lastPh = p;
+      const p = phaseOnline();
+      if (p === 'memo' || p !== lastPh) renderOnline();
+      else if (p === 'pick' || (p === 'wait' && !tbar.hidden)) {
+        drawTimer((p === 'pick' ? pickEnd : pickAll) - now, PICK_SECONDS);
+        if (p === 'pick' && now >= pickEnd) { if ((state.current || []).length === 2) confirmPick(); else renderOnline(); }
+      }
+      lastPh = p;
     }, 500);
   }
 
@@ -655,13 +665,20 @@ input[type=text] {
     if (!pub || !pub.round) return 'lobby';
     if (seenRound !== pub.round) {
       seenRound = pub.round; memoSkip = false; state.current = []; myPicks = pub.mine || null; sentPick = !!pub.mine;
-      memoEnd = Date.now() + (pub.memoLeft || 0);
+      memoEnd = Date.now() + (pub.memoLeft || 0); pickAll = pickEnd = Date.now() + (pub.pickLeft || 0);
+      inAtStart = pub.inRound.includes(myId);
     }
     if (pub.mine) { myPicks = pub.mine; sentPick = true; }
     if (pub.reveal) return 'reveal';
     if (!pub.inRound.includes(myId)) return 'spectator';
     if (!memoSkip && Date.now() < memoEnd && !sentPick) return 'memo';
     return sentPick ? 'wait' : 'pick';
+  }
+
+  function confirmPick() {
+    const s = state.current || [];
+    if (s.length !== 2 || sentPick || !pub) return;
+    myPicks = s.slice(); sentPick = true; act({ type: 'pick', round: pub.round, picks: myPicks }); renderOnline();
   }
 
   function renderOnline() {
@@ -680,7 +697,7 @@ input[type=text] {
     const bindCpu = () => { const c = $('cpu'); if (c) c.onchange = () => act({ type: 'cpu', on: c.checked }); };
     const codeLine = `<p>Codice del tavolo: <b style="font-family:var(--display);font-size:22px;color:var(--accent);letter-spacing:.12em">${esc(pub.code || '')}</b></p>`;
     const ph = phaseOnline();
-    if (ph !== 'memo') drawTimer(null);
+    if (ph !== 'memo' && ph !== 'pick' && ph !== 'wait') drawTimer(null);
 
     if (ph === 'lobby') {
       state.sixteen = []; state.commons = []; grid.innerHTML = ''; renderCommons();
@@ -698,7 +715,7 @@ input[type=text] {
     if (ph === 'spectator') {
       renderGrid('down'); renderCommons(); msg.textContent = 'Mano in corso';
       const left = pub.inRound.filter(id => !pub.players[id] || !pub.players[id].ready);
-      panel.innerHTML = `${codeLine}<p>Questa mano è già iniziata. Entrerai nella prossima.</p>
+      panel.innerHTML = `${codeLine}<p>${inAtStart ? 'Tempo scaduto: non hai scelto in tempo. Giochi la prossima mano.' : 'Questa mano è già iniziata. Entrerai nella prossima.'}</p>
         ${left.length ? `<p>Stanno ancora scegliendo: ${left.map(id => esc(nameOf(id))).join(', ')}.</p>` : ''}
         <div class="row">${redealBtn}${exitBtn}</div>`;
       bindExit(); return;
@@ -710,23 +727,31 @@ input[type=text] {
       if (!$('ready')) {
         panel.innerHTML = `<p>Ricorda dove si trova ogni carta. Tra poco verranno girate e segnate con le lettere da A a P.</p>
           <div class="row"><button class="sec" id="ready">Ho memorizzato, gira le carte</button></div>`;
-        $('ready').onclick = () => { memoSkip = true; renderOnline(); };
+        // chi gira prima le carte ha comunque solo 10 secondi per scegliere, da quel momento
+        $('ready').onclick = () => { memoSkip = true; pickEnd = Math.min(pickEnd, Date.now() + PICK_SECONDS * 1000); renderOnline(); };
       }
       return;
     }
     if (ph === 'pick') {
-      renderGrid('pick'); renderCommons();
       const s = state.current || [];
+      if (Date.now() >= pickEnd && s.length < 2) {
+        renderGrid('down'); renderCommons(); drawTimer(null); msg.textContent = 'Tempo scaduto';
+        panel.innerHTML = `<p>Tempo scaduto: non hai scelto 2 carte. Salti questa mano, giochi la prossima.</p><div class="row">${redealBtn}${exitBtn}</div>`;
+        bindExit(); return;
+      }
+      renderGrid('pick'); renderCommons();
       msg.textContent = 'Scegli 2 carte coperte';
-      panel.innerHTML = `<p>Tocca due carte coperte. Nessuno vedrà la tua scelta fino alla fine.</p>
+      drawTimer(pickEnd - Date.now(), PICK_SECONDS);
+      panel.innerHTML = `<p>Tocca due carte coperte entro ${PICK_SECONDS} secondi: se ne hai toccate 2 vengono confermate da sole, altrimenti salti la mano. Nessuno vedrà la tua scelta fino alla fine.</p>
         <div class="row"><span class="lbl">Scelta:</span> <b>${s.length ? s.map(i => LETTERS[i]).join(' + ') : 'nessuna'}</b></div>
         <div class="row"><button id="conf" ${s.length === 2 ? '' : 'disabled'}>Conferma ${s.length === 2 ? s.map(i => LETTERS[i]).join(' + ') : ''}</button></div>`;
-      $('conf').onclick = () => { myPicks = s.slice(); sentPick = true; act({ type: 'pick', round, picks: myPicks }); renderOnline(); };
+      $('conf').onclick = confirmPick;
       return;
     }
     if (ph === 'wait') {
       renderGrid('down'); renderCommons(); msg.textContent = 'In attesa degli altri';
       const missing = pub.inRound.filter(id => !pub.players[id] || !pub.players[id].ready);
+      if (missing.length) drawTimer(pickAll - Date.now(), PICK_SECONDS); else drawTimer(null);
       const off = missing.filter(id => pub.players[id] && !pub.players[id].online);
       panel.innerHTML = `<p>Hai scelto <b>${myPicks ? myPicks.map(i => LETTERS[i]).join(' + ') : ''}</b>.</p>
         ${missing.length ? `<p>Stanno ancora scegliendo: ${missing.map(id => esc(nameOf(id)) + (off.includes(id) ? ' (scollegato, verrà saltato tra poco)' : '')).join(', ')}.</p>` : ''}
