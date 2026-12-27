@@ -99,10 +99,8 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
 .secret b.bad { font-size: 28px; color: var(--bad); padding: 6px 0; }
 .good { color: var(--good); } .bad { color: var(--bad); }
 .clues { display: flex; flex-direction: column; gap: 6px; }
-.clue { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(26,10,12,.45); font-size: 14px; }
-.clue span:last-child { font-weight: 700; text-align: right; }
-.clue.now { box-shadow: inset 0 0 0 2px var(--accent); }
-.clue.lie { box-shadow: inset 0 0 0 2px var(--bad); } .clue.lie span:last-child { color: var(--bad); }
+.clue { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(26,10,12,.45); font-size: 14px; }
+.clue span + span { font-weight: 700; font-size: 13px; } .clue .wait { color: var(--muted); font-weight: 600; } .clue .lie { color: var(--bad); }
 .cl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .clb { font: 700 14px var(--body); border: 0; border-radius: 10px; padding: 12px 8px; min-height: 44px; background: rgba(247,235,224,.1); color: var(--fg); cursor: pointer; }
 .clb:disabled { opacity: .3; cursor: default; }
@@ -128,9 +126,10 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     <summary>Regole</summary>
     <p>Si gioca in 4–8, ognuno dal suo telefono, senza parlare. La partita dura 5 turni.</p>
     <p>A ogni turno tutti ricevono lo stesso numero segreto da 1 a 30, tranne uno: il traditore, che sa di esserlo ma non conosce il numero.</p>
-    <p>Uno alla volta, ognuno tocca un indizio sul numero (per esempio "È pari" o "È più di 15"). Chi conosce il numero può dare solo indizi veri. Ogni tipo di indizio si usa una volta sola per turno. Il traditore può toccare quello che vuole: deve indovinare dagli indizi degli altri, senza farsi scoprire.</p>
+    <p>Ci sono due giri di indizi. In ogni giro tutti scelgono insieme e in segreto un indizio sul numero (per esempio "È pari" o "È più di 15") tra 4 che il gioco dà a caso; poi gli indizi si girano tutti insieme. Chi conosce il numero può dare solo indizi veri. Il traditore al primo giro deve tirare a indovinare; al secondo può usare gli indizi del primo giro.</p>
     <p>Poi tutti votano chi è il traditore. Se il più votato è lui, ha un'ultima possibilità: se indovina il numero, si salva.</p>
-    <p>Punti: traditore scoperto, 2 punti a tutti gli altri. Traditore non scoperto, 4 punti a lui (e 1 a chi l'aveva votato). Scoperto ma indovina il numero, 3 punti a lui.</p>
+    <p>Se c'è un pari tra i più votati e il traditore è uno di loro, è preso lo stesso.</p>
+    <p>Punti: chi vota il traditore prende 2 punti, e il primo a votarlo 3. Il traditore prende 1 punto per ogni voto sbagliato degli altri, più 2 se non viene preso, oppure più 3 se viene preso ma indovina il numero.</p>
   </details>
 </div>
 
@@ -138,7 +137,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
 <script>
 (() => {
   const ROUNDS = 5, PREFIX = 'traditore-v1-', MIN_PLAYERS = 4, MAX_PLAYERS = 8, TOP = 30;
-  const SECS = { clue: 15, vote: 20, guess: 20, result: 12 };
+  const SECS = { clue: 20, vote: 20, guess: 20, result: 12 };
   const isPrime = n => n > 1 && [...Array(n).keys()].slice(2).every(d => n % d);
   // indizi: a coppie (vero/falso); ogni coppia si usa una volta per turno
   const CLUES = [
@@ -186,9 +185,10 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
   // ======== regole (usate solo da chi tiene il tavolo) ========
   // stage: lobby → clue (uno alla volta) → vote → guess (solo se il traditore è scoperto) → result → … → end
   const fresh = () => ({ code: '', stage: 'lobby', round: 0, players: {}, order: [], inGame: [], conns: {}, cpuN: 0,
-    secret: 0, traitor: null, turnOrder: [], turn: 0, clues: {}, votes: {}, guess: null, result: null, traitors: {}, deadline: 0, timer: null, cpuT: null });
+    secret: 0, traitor: null, voteT: {}, turnOrder: [], turn: 0, clues: {}, opts: {}, votes: {}, guess: null, result: null, traitors: {}, deadline: 0, timer: null, cpuT: null });
   const H = fresh();
-  const usedPairs = () => new Set(Object.values(H.clues).map(k => CL[k].pair));
+  // indizi già girati (tutti i giri chiusi) di chi conosce il numero, o di tutti tranne uno
+  const shown = (but) => Object.entries(H.clues).filter(([id]) => id !== but).flatMap(([, a]) => a.slice(0, H.turn));
   const fits = clues => NUMS.filter(n => clues.every(k => CL[k].f(n)));
 
   function setStage(st) {
@@ -203,58 +203,61 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
   function onTimeout(key) {
     if (stageKey() !== key) return;
     const st = H.stage;
-    if (st === 'clue') autoClue(H.turnOrder[H.turn]);
+    if (st === 'clue') H.inGame.forEach(autoClue);
     if (st === 'vote') H.inGame.forEach(id => { if (!(id in H.votes)) H.votes[id] = null; });
     if (st === 'guess' && H.guess == null) H.guess = 0;
     if (st === 'result') { if (H.round >= ROUNDS) setStage('end'); else newRound(); broadcast(); return; }
     advance(); broadcast();
   }
 
-  // indizio scelto dal computer (o a caso quando finisce il tempo)
+  // indizio scelto dal computer (o a caso quando finisce il tempo), tra i 4 proposti
   function cpuClue(id) {
-    const used = usedPairs(), free = CLUES.filter(([k]) => !used.has(CL[k].pair)).map(([k]) => k);
-    if (id !== H.traitor) return pick(free.filter(k => CL[k].f(H.secret)));
-    // il traditore sceglie l'indizio più probabile tra i numeri ancora possibili
-    const cand = fits(Object.values(H.clues));
+    const opts = H.opts[id];
+    if (id !== H.traitor) return pick(opts.filter(k => CL[k].f(H.secret)));
+    // il traditore sceglie l'indizio più probabile tra i numeri che vanno d'accordo con gli indizi già girati
+    const cand = fits(shown(id));
     let best = [], bestN = -1;
-    free.forEach(k => { const n = cand.filter(CL[k].f).length; if (n > bestN) { best = [k]; bestN = n; } else if (n === bestN) best.push(k); });
+    opts.forEach(k => { const n = cand.filter(CL[k].f).length; if (n > bestN) { best = [k]; bestN = n; } else if (n === bestN) best.push(k); });
     return pick(best);
   }
-  function autoClue(id) { if (!(id in H.clues)) H.clues[id] = cpuClue(id); }
+  function autoClue(id) { const a = H.clues[id] || (H.clues[id] = []); if (a.length <= H.turn) a[H.turn] = cpuClue(id); }
+  const doneClue = id => (H.clues[id] || []).length > H.turn;
 
   function cpuVote(id) {
     const others = H.inGame.filter(x => x !== id);
     if (id === H.traitor) return pick(others);
-    const liars = others.filter(x => H.clues[x] && !CL[H.clues[x]].f(H.secret));
+    const liars = others.filter(x => (H.clues[x] || []).some(k => !CL[k].f(H.secret)));
     if (liars.length) return pick(liars);
-    // nessuna bugia: sospetta chi ha parlato presto, quando era più facile tirare a indovinare
-    return Math.random() < .5 ? pick(others) : others.sort((a, b) => H.turnOrder.indexOf(a) - H.turnOrder.indexOf(b))[0];
+    // nessuna bugia: si tira a indovinare
+    return pick(others);
   }
 
   // il computer risponde dopo un attimo, così si vede il turno passare
   function scheduleCpu() {
     const st = H.stage;
     if (st === 'clue') {
-      const id = H.turnOrder[H.turn];
-      if (H.players[id] && H.players[id].cpu) { const key = stageKey(); H.cpuT = setTimeout(() => { if (stageKey() === key) hostHandle(id, { type: 'clue', round: H.round, clue: cpuClue(id) }); }, 1200 + Math.random() * 1800); }
+      const key = stageKey();
+      H.inGame.forEach(id => { if (H.players[id].cpu) setTimeout(() => { if (stageKey() === key && !doneClue(id)) hostHandle(id, { type: 'clue', round: H.round, giro: H.turn, clue: cpuClue(id) }); }, 1500 + Math.random() * 6000); });
     } else if (st === 'vote') {
-      H.inGame.forEach(id => { if (H.players[id].cpu && !(id in H.votes)) H.votes[id] = cpuVote(id); });
+      H.inGame.forEach(id => { if (H.players[id].cpu && !(id in H.votes)) { H.votes[id] = cpuVote(id); H.voteT[id] = Date.now() + 2000 + Math.random() * 14000; } });
     } else if (st === 'guess' && H.players[H.traitor].cpu) {
       const key = stageKey();
-      H.cpuT = setTimeout(() => { if (stageKey() === key) hostHandle(H.traitor, { type: 'guess', round: H.round, n: pick(fits(Object.entries(H.clues).filter(([id]) => id !== H.traitor).map(([, k]) => k))) || 1 }); }, 2500);
+      H.cpuT = setTimeout(() => { if (stageKey() === key) hostHandle(H.traitor, { type: 'guess', round: H.round, n: pick(fits(shown(H.traitor))) || 1 }); }, 2500);
     }
   }
 
   function advance() {
     if (H.stage === 'clue') {
-      while (H.turn < H.turnOrder.length && H.turnOrder[H.turn] in H.clues) H.turn++;
-      if (H.turn >= H.turnOrder.length) setStage('vote'); else { setStage('clue'); return; }
+      if (!H.inGame.every(doneClue)) return;
+      H.turn++;
+      if (H.turn >= 2) setStage('vote'); else { dealOpts(); setStage('clue'); return; }
     }
     if (H.stage === 'vote' && H.inGame.every(id => id in H.votes)) {
       const count = {};
       Object.values(H.votes).forEach(v => { if (v) count[v] = (count[v] || 0) + 1; });
       const max = Math.max(0, ...Object.values(count)), tops = Object.keys(count).filter(id => count[id] === max);
-      const accused = max > 0 && tops.length === 1 ? tops[0] : null;
+      // a pari voti, se il traditore è tra i più votati è preso lo stesso
+      const accused = max > 0 ? (tops.includes(H.traitor) ? H.traitor : tops.length === 1 ? tops[0] : null) : null;
       H.accused = accused; H.count = count;
       if (accused === H.traitor) { setStage('guess'); return; }
       finish();
@@ -264,27 +267,31 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
 
   function finish() {
     const caught = H.accused === H.traitor, saved = caught && H.guess === H.secret, pts = {};
-    if (caught && !saved) H.inGame.forEach(id => { if (id !== H.traitor) pts[id] = 2; });
-    else if (saved) pts[H.traitor] = 3;
-    else { pts[H.traitor] = 4; H.inGame.forEach(id => { if (H.votes[id] === H.traitor) pts[id] = 1; }); }
+    // chi vota giusto prende 2 punti, il più veloce 3; il traditore 1 per ogni voto sbagliato, più 2 se scappa o 3 se indovina
+    const right = H.inGame.filter(id => id !== H.traitor && H.votes[id] === H.traitor).sort((a, b) => H.voteT[a] - H.voteT[b]);
+    right.forEach((id, i) => { pts[id] = i === 0 ? 3 : 2; });
+    const wrong = H.inGame.filter(id => id !== H.traitor && H.votes[id] !== H.traitor).length;
+    pts[H.traitor] = wrong + (!caught ? 2 : saved ? 3 : 0);
+    H.inGame.forEach(id => { if (!(id in pts)) pts[id] = 0; });
+    H.result_first = right[0] || null;
     Object.entries(pts).forEach(([id, v]) => { H.players[id].score += v; });
-    H.result = { traitor: H.traitor, secret: H.secret, accused: H.accused, caught, saved, guess: H.guess, votes: { ...H.votes }, count: H.count, pts, clues: { ...H.clues } };
+    H.result = { traitor: H.traitor, secret: H.secret, accused: H.accused, caught, saved, guess: H.guess, first: H.result_first, votes: { ...H.votes }, count: H.count, pts, clues: { ...H.clues } };
     setStage('result');
   }
 
   function newRound() {
-    H.round++; H.clues = {}; H.votes = {}; H.guess = null; H.result = null; H.accused = null; H.count = {};
+    H.round++; H.clues = {}; H.votes = {}; H.voteT = {}; H.guess = null; H.result = null; H.accused = null; H.count = {};
     H.secret = pick(NUMS);
     // il traditore cambia ogni turno: tocca a chi lo è stato meno
     const least = Math.min(...H.inGame.map(id => H.traitors[id] || 0));
     H.traitor = pick(H.inGame.filter(id => (H.traitors[id] || 0) === least));
     H.traitors[H.traitor] = (H.traitors[H.traitor] || 0) + 1;
-    // il traditore non parla mai per primo
-    let order = shuffle(H.inGame);
-    if (order[0] === H.traitor) order.push(order.shift());
-    H.turnOrder = order; H.turn = 0;
+    H.turnOrder = shuffle(H.inGame); H.turn = 0; dealOpts();
     setStage('clue');
   }
+
+  // a ognuno 4 indizi a caso: 2 coppie (così chi conosce il numero ne ha sempre 2 veri)
+  function dealOpts() { H.inGame.forEach(id => { const used = (H.clues[id] || []).map(k => CL[k].pair), pairs = shuffle([...Array(CLUES.length / 2).keys()].filter(i => !used.includes(i))).slice(0, 2); H.opts[id] = pairs.flatMap(i => [CLUES[2 * i][0], CLUES[2 * i + 1][0]]); }); }
 
   function newPlayer(name, extra) { return { name: String(name || 'Giocatore').slice(0, 16), score: 0, online: true, ...extra }; }
   function addCpu() {
@@ -308,14 +315,14 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       H.inGame = H.order.slice(0, MAX_PLAYERS);
       H.inGame.forEach(id => { H.players[id].score = 0; });
       H.traitors = {}; H.round = 0; newRound();
-    } else if (m.type === 'clue' && H.stage === 'clue' && m.round === H.round && H.turnOrder[H.turn] === from) {
+    } else if (m.type === 'clue' && inG && H.stage === 'clue' && m.round === H.round && m.giro === H.turn && !doneClue(from)) {
       const c = CL[m.clue];
-      if (!c || usedPairs().has(c.pair)) return;
+      if (!c || !H.opts[from].includes(m.clue)) return;
       if (from !== H.traitor && !c.f(H.secret)) return; // chi conosce il numero dice solo il vero
-      H.clues[from] = m.clue;
+      (H.clues[from] || (H.clues[from] = []))[H.turn] = m.clue;
     } else if (m.type === 'vote' && inG && H.stage === 'vote' && m.round === H.round && !(from in H.votes)) {
       if (m.vote === from || !H.inGame.includes(m.vote)) return;
-      H.votes[from] = m.vote;
+      H.votes[from] = m.vote; H.voteT[from] = Date.now();
     } else if (m.type === 'guess' && from === H.traitor && H.stage === 'guess' && m.round === H.round && H.guess == null) {
       const n = Number(m.n); if (!NUMS.includes(n)) return;
       H.guess = n;
@@ -334,7 +341,8 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       left: H.deadline ? Math.max(0, H.deadline - Date.now()) : null, total: (SECS[st] || 0) * 1000,
       players: Object.fromEntries(Object.entries(H.players).map(([pid, p]) => [pid, { name: p.name, av: p.av, score: p.score, online: p.online, cpu: !!p.cpu, voted: pid in H.votes }])),
       iAmTraitor: playing && id === H.traitor, secret: playing && id !== H.traitor ? H.secret : null,
-      turnOrder: H.turnOrder, turn: H.turn, clues: H.clues, accused: st === 'guess' ? H.accused : null,
+      turnOrder: H.turnOrder, turn: H.turn, opts: H.opts[id] || [], done: Object.fromEntries(H.inGame.map(x => [x, doneClue(x)])),
+      clues: Object.fromEntries(Object.entries(H.clues).map(([x, a]) => [x, open || x === id ? a : a.slice(0, H.turn)])), accused: st === 'guess' ? H.accused : null,
       myVote: H.votes[id], result: open ? H.result : null
     };
   }
@@ -480,10 +488,14 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     else if (pub.secret != null) secretEl.innerHTML = `<small>Numero segreto</small><b>${pub.secret}</b><small>Uno di voi non lo conosce</small>`;
     else secretEl.innerHTML = '<small>Guardi la partita</small>';
     const sec = r ? r.secret : pub.secret;
-    cluesEl.innerHTML = pub.turnOrder.map((id, i) => {
-      const k = pub.clues[id], lie = k && sec != null && !CL[k].f(sec);
-      const now = pub.stage === 'clue' && i === pub.turn;
-      return `<div class="clue${now ? ' now' : ''}${lie ? ' lie' : ''}"><span>${who(id)}</span><span>${k ? esc(CL[k].t) + (lie ? ' ✗' : '') : now ? 'sta scegliendo…' : '…'}</span></div>`;
+    cluesEl.innerHTML = pub.turnOrder.map(id => {
+      const a = pub.clues[id] || [], cells = [0, 1].map(g => {
+        const k = a[g];
+        if (k) { const lie = sec != null && !CL[k].f(sec); return `<span class="${lie ? 'lie' : ''}">${esc(CL[k].t)}${lie ? ' ✗' : ''}</span>`; }
+        if (pub.stage === 'clue' && g === pub.turn) return `<span class="wait">${pub.done[id] ? 'ha scelto ✓' : 'sta scegliendo…'}</span>`;
+        return '<span class="wait">…</span>';
+      });
+      return `<div class="clue"><span>${who(id)}</span>${cells.join('')}</div>`;
     }).join('');
   }
 
@@ -525,20 +537,18 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       bindExit(); return;
     }
     if (st === 'clue') {
-      const cur = pub.turnOrder[pub.turn];
-      if (cur !== myId) {
-        msg.textContent = 'Indizi';
-        panel.innerHTML = `<p>Tocca a ${who(cur)} dare un indizio.${pub.iAmTraitor ? ' Guarda bene gli indizi degli altri: il tuo deve sembrare vero.' : ' Se qualcuno dà un indizio falso, è segnato con ✗.'}</p>`;
+      if (pub.done[myId]) {
+        msg.textContent = `Giro ${pub.turn + 1} di 2`;
+        panel.innerHTML = `<p>Hai scelto. Quando tutti hanno scelto, gli indizi si girano insieme.</p>`;
         return;
       }
-      msg.textContent = 'Tocca a te!';
-      const used = new Set(Object.values(pub.clues).map(k => CL[k].pair));
-      panel.innerHTML = `<p>${pub.iAmTraitor ? 'Non conosci il numero: scegli un indizio che probabilmente è vero.' : `Scegli un indizio vero sul ${pub.secret}. Attento: il traditore ascolta, non aiutarlo troppo.`}</p>
-        <div class="cl-grid">${CLUES.map(([k, t]) => {
-          const off = used.has(CL[k].pair) || (!pub.iAmTraitor && !CL[k].f(pub.secret));
-          return `<button class="clb" data-k="${k}" ${off ? 'disabled' : ''}>${esc(t)}</button>`;
+      msg.textContent = `Giro ${pub.turn + 1} di 2: scegli un indizio`;
+      panel.innerHTML = `<p>${pub.iAmTraitor ? (pub.turn === 0 ? 'Non conosci il numero: scegli l\'indizio che ti sembra più probabile.' : 'Guarda gli indizi del primo giro: scegli quello che va d\'accordo.') : `Scegli un indizio vero sul ${pub.secret}. Il traditore leggerà gli indizi: non aiutarlo troppo.`}</p>
+        <div class="cl-grid">${pub.opts.map(k => {
+          const off = !pub.iAmTraitor && !CL[k].f(pub.secret);
+          return `<button class="clb" data-k="${k}" ${off ? 'disabled' : ''}>${esc(CL[k].t)}</button>`;
         }).join('')}</div>`;
-      panel.querySelectorAll('.clb').forEach(b => b.onclick = () => act({ type: 'clue', round: pub.round, clue: b.dataset.k }));
+      panel.querySelectorAll('.clb').forEach(b => b.onclick = () => act({ type: 'clue', round: pub.round, giro: pub.turn, clue: b.dataset.k }));
       return;
     }
     if (st === 'vote') {
@@ -548,8 +558,8 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
         return;
       }
       msg.textContent = 'Chi è il traditore?';
-      panel.innerHTML = `<p>${pub.iAmTraitor ? 'Vota anche tu, per confondere le acque.' : 'Tocca chi secondo te non conosce il numero.'} Se ci sono pari, il traditore la fa franca.</p>
-        <div class="vote">${pub.inGame.filter(id => id !== myId).map(id => `<button class="vb" data-v="${id}">${who(id)}<small>${esc(CL[pub.clues[id]] ? CL[pub.clues[id]].t : '')}</small></button>`).join('')}</div>`;
+      panel.innerHTML = `<p>${pub.iAmTraitor ? 'Vota anche tu, per confondere le acque.' : 'Tocca chi secondo te non conosce il numero.'} Chi vota giusto per primo prende un punto in più.</p>
+        <div class="vote">${pub.inGame.filter(id => id !== myId).map(id => `<button class="vb" data-v="${id}">${who(id)}<small>${(pub.clues[id] || []).map(k => esc(CL[k].t)).join(' · ')}</small></button>`).join('')}</div>`;
       panel.querySelectorAll('.vb').forEach(b => b.onclick = () => act({ type: 'vote', round: pub.round, vote: b.dataset.v }));
       return;
     }
@@ -560,7 +570,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
         return;
       }
       msg.textContent = 'Ti hanno scoperto!';
-      const others = Object.entries(pub.clues).filter(([id]) => id !== myId).map(([, k]) => k);
+      const others = Object.entries(pub.clues).filter(([id]) => id !== myId).flatMap(([, a]) => a);
       const ok = NUMS.filter(n => others.every(k => CL[k].f(n)));
       panel.innerHTML = `<h2>Indovina il numero per salvarti</h2><p>Sono evidenziati i numeri che vanno d'accordo con gli indizi degli altri.</p>
         <div class="nums">${NUMS.map(n => `<button class="nb${ok.includes(n) ? ' ok' : ''}" data-n="${n}">${n}</button>`).join('')}</div>`;
@@ -569,11 +579,11 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     }
     const r = pub.result;
     if (st === 'result') {
-      const head = !r.caught ? `${who(r.traitor)} la fa franca! +4` : r.saved ? `${who(r.traitor)} scoperto, ma indovina il ${r.secret}! +3` : `Preso! ${who(r.traitor)} era il traditore`;
-      const votes = pub.inGame.map(id => `${who(id)} → ${r.votes[id] ? who(r.votes[id]) : 'nessuno'}`).join('<br>');
+      const head = !r.caught ? `${who(r.traitor)} la fa franca! +${r.pts[r.traitor]}` : r.saved ? `${who(r.traitor)} scoperto, ma indovina il ${r.secret}! +${r.pts[r.traitor]}` : `Preso! ${who(r.traitor)} era il traditore`;
+      const votes = pub.inGame.map(id => `${who(id)} → ${id === r.traitor ? '🗡️ traditore' : r.votes[id] ? who(r.votes[id]) : 'nessuno'} <b class="${r.pts[id] ? 'good' : ''}">+${r.pts[id]}</b>${id === r.first ? ' (il più veloce)' : ''}`).join('<br>');
       msg.textContent = r.caught && !r.saved ? 'Traditore preso' : 'Il traditore vince';
       panel.innerHTML = `<h2>${head}</h2>
-        ${r.caught ? `<p>${r.saved ? '' : `Ha provato con il ${r.guess || '…'}. `}${r.saved ? '' : 'Tutti gli altri prendono 2 punti.'}</p>` : `<p>${r.accused ? `Il più votato era ${who(r.accused)}.` : 'Voti pari: nessuno è stato accusato.'}</p>`}
+        ${r.caught ? (r.saved ? '' : `<p>Ha provato con il ${r.guess || '…'}, ma era il ${r.secret}.</p>`) : `<p>${r.accused ? `Il più votato era ${who(r.accused)}.` : 'Voti pari: nessuno è stato accusato.'}</p>`}
         <p class="votes">${votes}</p>${scoreLine()}
         <div class="row">${isHost ? `<button class="btn" id="next">${pub.round >= ROUNDS ? 'Classifica finale' : 'Turno successivo'}</button>` : '<p>Il turno successivo parte da solo.</p>'}${exit}</div>`;
       if (isHost) $('next').onclick = () => act({ type: 'next' });
