@@ -349,7 +349,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       <p>Hai ricevuto un link? Aprilo e basta. Hai solo il codice di 4 lettere? Scrivilo qui:</p>
       <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="btn sec" id="join">Entra</button></div>`
       : '<p>Il gioco online qui non si carica. Puoi provare da solo contro i diavoletti.</p>'}
-      <div class="row"><button class="btn ${online ? 'sec' : ''}" id="prova">Prova contro i diavoletti</button></div>`;
+      <div class="row"><button class="btn ${online ? 'sec' : ''}" id="prova">Prova contro il Diavolo</button></div>`;
     bindAvPicker();
     const name = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); return n; };
     if (online) {
@@ -466,7 +466,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     const bindExit = () => { $('exit').onclick = () => { leave(); lobby(); }; };
 
     if (st === 'lobby') {
-      msg.textContent = pub.practice ? 'Prova contro i diavoletti' : 'Si aspettano i giocatori';
+      msg.textContent = pub.practice ? 'Prova contro il Diavolo' : 'Si aspettano i giocatori';
       const n = pub.order.filter(id => pub.players[id].online).length;
       panel.innerHTML = `<h2>Al tavolo</h2>
         ${pub.practice ? '<p>Giochi tu contro 4 diavoletti del computer. Qualcuno dice la verità, qualcuno mente spesso: guarda chi ha mentito.</p>'

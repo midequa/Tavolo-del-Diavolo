@@ -112,7 +112,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     });
   }
 
-  let peer = null, isHost = false, hostConn = null, myId = null, pub = null, sel = [];
+  let peer = null, isHost = false, hostConn = null, myId = null, pub = null, sel = [], practice = false;
 
   // ======== regole (usate solo da chi tiene il tavolo) ========
   // stage: lobby → show (ognuno sceglie 2 carte da mostrare) → play (ognuno gioca 1 delle 2 in segreto) → result → … → end
@@ -248,15 +248,23 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
   function lobby() {
     msg.textContent = 'Gioco online'; rnd.textContent = ''; seatsEl.innerHTML = '';
     if (typeof Peer === 'undefined') {
-      panel.innerHTML = '<p>Non riesco a caricare il gioco online. Controlla la connessione e ricarica la pagina.</p>'; return;
+      panel.innerHTML = `<p>Non riesco a caricare il gioco online. Controlla la connessione e ricarica la pagina. Intanto puoi provare da solo.</p>
+        <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">${avPicker()}
+        <div class="row"><button class="btn" id="prova">Prova contro il Diavolo</button></div>`;
+      bindAvPicker();
+      $('prova').onclick = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); practiceTable(n); };
+      return;
     }
     panel.innerHTML = `<h2>Siediti al tavolo</h2>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">
       ${avPicker()}
       <div class="row"><button class="btn" id="host">Crea un tavolo</button></div>
       <p>Hai ricevuto un link? Aprilo e basta. Hai solo il codice di 4 lettere? Scrivilo qui:</p>
-      <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="btn sec" id="join">Entra</button></div>`;
+      <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="btn sec" id="join">Entra</button></div>
+      <p>Vuoi provare da solo?</p>
+      <div class="row"><button class="btn sec" id="prova">Prova contro il Diavolo</button></div>`;
     bindAvPicker();
+    $('prova').onclick = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); practiceTable(n); };
     const name = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); return n; };
     $('host').onclick = () => createTable(name());
     $('join').onclick = () => { const c = readCode($('code').value); if (c.length !== 4) return $('code').focus(); joinTable(c, name()); };
@@ -301,9 +309,16 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     peer.on('error', e => netError(e.type === 'peer-unavailable' ? lost : 'Problema di connessione. Riprova.'));
   }
 
+  // prova da soli: il tavolo resta su questo telefono, gli altri sono diavoletti del computer
+  function practiceTable(name) {
+    isHost = true; practice = true; myId = 'host'; H.code = 'PROVA';
+    H.players = { host: { name, av: myAv, score: 0, hand: fullHand(), online: true } }; H.order = ['host'];
+    hostHandle('host', { type: 'cpu' }); hostHandle('host', { type: 'cpu' }); hostHandle('host', { type: 'cpu' });
+  }
+
   function leave() {
     try { if (peer) peer.destroy(); } catch (e) {}
-    peer = null; hostConn = null; pub = null; isHost = false; sel = [];
+    peer = null; hostConn = null; pub = null; isHost = false; sel = []; practice = false;
     Object.assign(H, { stage: 'lobby', round: 0, players: {}, order: [], inGame: [], shown: {}, played: {}, result: null, conns: {}, cpuN: 0 });
   }
 
@@ -339,9 +354,9 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     if (key !== lastKey) { sel = []; lastKey = key; }
     rnd.textContent = st === 'lobby' ? '' : `Turno ${pub.round}/${ROUNDS}`;
     seats();
-    const exit = `<button class="btn sec" id="exit">${isHost ? 'Chiudi il tavolo' : 'Esci dal tavolo'}</button>`;
+    const exit = `<button class="btn sec" id="exit">${practice ? 'Esci dalla prova' : isHost ? 'Chiudi il tavolo' : 'Esci dal tavolo'}</button>`;
     const bindExit = () => { $('exit').onclick = () => { leave(); lobby(); }; };
-    const codeLine = `<p>Codice del tavolo: <b class="code">${esc(pub.code)}</b></p>`;
+    const codeLine = practice ? '' : `<p>Codice del tavolo: <b class="code">${esc(pub.code)}</b></p>`;
     const waiting = (flag) => pub.inGame.filter(id => !pub.players[id][flag]).map(id => who(id));
     const skipBtn = isHost ? '<button class="btn sec" id="skip">Gioca a caso per chi manca</button>' : '';
     const bindSkip = () => { if ($('skip')) $('skip').onclick = () => act({ type: 'skip' }); };
@@ -350,11 +365,11 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       msg.textContent = 'Si aspettano i giocatori';
       const n = pub.order.filter(id => pub.players[id].online).length;
       panel.innerHTML = `<h2>Al tavolo</h2>${codeLine}
-        ${inviteHtml(pub.code)}
+        ${practice ? '<p>Giochi tu contro 3 diavoletti del computer.</p>' : inviteHtml(pub.code)}
         <p>Servono almeno 3 giocatori: se siete in pochi, aggiungi un diavoletto del computer.</p>
         <div class="row">${isHost ? `<button class="btn" id="start" ${n >= 3 ? '' : 'disabled'}>Inizia la partita</button><button class="btn sec" id="cpu" ${n < 8 ? '' : 'disabled'}>Aggiungi un diavoletto</button>` : '<p>Aspetta che chi ha creato il tavolo inizi la partita.</p>'}${exit}</div>`;
       if (isHost) { $('start').onclick = () => act({ type: 'start' }); $('cpu').onclick = () => act({ type: 'cpu' }); }
-      bindInvite(pub.code); bindExit(); return;
+      if (!practice) bindInvite(pub.code); bindExit(); return;
     }
     if (!playing) {
       msg.textContent = 'Partita in corso';
