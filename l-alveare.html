@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'Alveare</title>
+<meta name="claude:search" content="Gioco di memoria e calcolo per 2-8 giocatori, ognuno dal suo telefono. Si guardano 19 esagoni numerati per 30 secondi, poi si coprono: a ogni turno esce un numero e bisogna toccare tre caselle in fila che lo sommano, più veloci degli altri. Alveare dorato su tavolo rosso scuro.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;600;700&display=swap">
+<style>
+/* Layout: colonna unica. In alto stato e timer, poi l'alveare (19 esagoni) come pezzo principale, sotto il pannello e i punteggi. */
+:root {
+  --bg: #1a0a0c; --felt: #4a1016; --felt-edge: #2c0a0e; --panel: #2a1013; --fg: #f7ebe0; --muted: #c9a99c;
+  --accent: #ffb23e; --card: #fbf7f0; --ink: #1d1416; --good: #7fe0a0; --bad: #ff7a7a;
+  --hex: #f4c15a; --hexdark: #6b2a18;
+  --display: "Bricolage Grotesque", "Arial Black", system-ui, sans-serif;
+  --body: "Figtree", system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px;
+  padding: 16px max(16px, env(safe-area-inset-right, 0px)) 28px max(16px, env(safe-area-inset-left, 0px)); }
+.wrap { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+h1 { font-family: var(--display); font-weight: 800; font-size: clamp(22px, 6vw, 30px); margin: 0; }
+h1 span { color: var(--accent); }
+h1 a { color: inherit; text-decoration: none; }
+.table { background: radial-gradient(ellipse at 50% 30%, var(--felt), var(--felt-edge)); border-radius: 18px; padding: 12px;
+  display: flex; flex-direction: column; gap: 10px; box-shadow: inset 0 0 0 2px rgba(255,178,62,.18); }
+.status { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.status .msg { font-weight: 700; }
+.status .rnd { font-family: var(--display); color: var(--accent); font-variant-numeric: tabular-nums; }
+.timer { font-family: var(--display); font-size: 30px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.tbar { flex-basis: 100%; height: 8px; border-radius: 4px; background: rgba(247,235,224,.15); overflow: hidden; }
+.tbar i { display: block; height: 100%; width: 100%; background: var(--accent); transition: width .5s linear; }
+.status.live { position: sticky; top: 0; z-index: 5; background: var(--felt-edge); margin: -4px -4px 0; padding: 8px 10px; border-radius: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.status.hurry .timer { color: #ff5a5a; animation: pulse .5s ease-in-out infinite alternate; }
+.status.hurry .tbar i { background: #ff5a5a; }
+@keyframes pulse { to { transform: scale(1.12); } }
+.target { text-align: center; font-family: var(--display); }
+.target small { display: block; font: 600 13px var(--body); color: var(--muted); }
+.target b { font-size: 46px; line-height: 1; color: var(--accent); }
+/* l'alveare: altezza limitata dallo schermo, così sta tutto in una schermata */
+.hive { position: relative; width: min(100%, calc((100svh - 300px) * 1.1)); min-width: 250px; aspect-ratio: 1 / .9; margin: 0 auto; }
+.hx { position: absolute; width: 19.2%; aspect-ratio: .866; transform: translate(-50%, -50%); border: 0; padding: 0;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); background: var(--hexdark); color: var(--fg);
+  font: 800 clamp(18px, 6vw, 30px) var(--display); display: flex; align-items: center; justify-content: center; cursor: default; }
+.hx::before { content: ""; position: absolute; inset: 4%; clip-path: inherit; background: repeating-linear-gradient(60deg, #7c3420 0 6px, #6b2a18 6px 12px); }
+.hx span { position: relative; }
+.hx.open::before { background: var(--hex); }
+.hx.open { color: var(--ink); }
+.hx.found::before { background: #b88a2e; }
+.hx.pick { cursor: pointer; }
+.hx.sel::before { background: var(--good); }
+.hx.sel { color: var(--ink); }
+.hx.hit::before { box-shadow: none; background: var(--good); }
+.hx.miss::before { background: var(--bad); }
+.hx .lt { font: 600 11px var(--body); opacity: .55; }
+.panel { background: var(--panel); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.panel h2 { font-family: var(--display); font-size: 20px; margin: 0; }
+.panel p { margin: 0; color: var(--muted); line-height: 1.5; }
+.panel p b { color: var(--fg); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+button.btn { font: 700 15px var(--body); color: var(--ink); background: var(--accent); border: 0; border-radius: 999px; padding: 11px 22px; cursor: pointer; }
+button.sec { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px rgba(247,235,224,.35); }
+button:disabled.btn { opacity: .4; cursor: not-allowed; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--good); outline-offset: 2px; }
+.wa { background: #25d366 !important; color: #0b1a10 !important; }
+.link { font-size: 13px; overflow-wrap: anywhere; background: rgba(247,235,224,.06); border-radius: 8px; padding: 8px 10px; user-select: all; -webkit-user-select: all; }
+input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var(--fg); border: 1px solid rgba(247,235,224,.25); border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0; }
+.code { font-family: var(--display); font-size: 22px; color: var(--accent); letter-spacing: .12em; }
+.seats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seat { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; padding: 8px 11px; border-radius: 12px; background: rgba(26,10,12,.6); min-width: 0; }
+.seat.me { box-shadow: inset 0 0 0 2px rgba(247,235,224,.35); }
+.seat.win { box-shadow: inset 0 0 0 2px var(--good); background: rgba(127,224,160,.12); }
+.seat .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat .pt { font-family: var(--display); font-size: 20px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.seat .info { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; }
+.seat .info .g { color: var(--good); font-weight: 700; } .seat .info .z { color: var(--bad); font-weight: 700; }
+.rules { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.rules summary { cursor: pointer; font-weight: 700; color: var(--fg); }
+/* icona di ogni giocatore: un disegno in un cerchio colorato */
+.av { display: inline-flex; align-items: center; justify-content: center; width: 1.7em; height: 1.7em; border-radius: 50%; font-size: 1em; line-height: 1; flex: none; vertical-align: middle; margin-right: .35em; box-shadow: inset 0 0 0 2px rgba(247,235,224,.25); }
+.av.big { width: 64px; height: 64px; font-size: 36px; margin: 0; }
+.avs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.avb { aspect-ratio: 1; border: 0; border-radius: 50%; font-size: clamp(18px, 5vw, 24px); cursor: pointer; padding: 0; box-shadow: inset 0 0 0 2px rgba(247,235,224,.2); }
+.avb.on { box-shadow: 0 0 0 3px var(--accent); transform: scale(1.08); }
+@media (prefers-reduced-motion: reduce) { .avb.on { transform: none; } }
+@media (max-width: 360px) { .seats { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .status.hurry .timer { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1><a href="index.html" aria-label="Torna ai giochi">←</a> L'<span>Alveare</span></h1>
+  <div class="table">
+    <div class="status" id="status"><span class="msg" id="msg">Gioco online</span><span class="rnd" id="rnd"></span><span class="timer" id="timer"></span><div class="tbar" id="tbar" hidden><i id="tfill"></i></div></div>
+    <div class="target" id="target" hidden></div>
+    <div class="hive" id="hive" hidden></div>
+    <div class="seats" id="seats"></div>
+  </div>
+  <div class="panel" id="panel"></div>
+  <details class="rules">
+    <summary>Regole</summary>
+    <p>Si gioca in 2–8, ognuno dal suo telefono. L'alveare ha 19 caselle con un numero da 1 a 9: le vedete tutti per 30 secondi, poi si coprono.</p>
+    <p>A ogni turno esce un numero. Hai 20 secondi per toccare 3 caselle una accanto all'altra, in linea retta, che sommate fanno quel numero. Più sei veloce, più punti prendi: 3 al primo che indovina, 2 al secondo, 1 agli altri. Chi sbaglia perde 1 punto; se non sai, puoi passare.</p>
+    <p>Le linee trovate restano scoperte per tutti e non valgono più. Dopo 8 turni vince chi ha più punti.</p>
+  </details>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(() => {
+  const ROUNDS = 8, PREFIX = 'alveare-v1-', MIN_PLAYERS = 2, MAX_PLAYERS = 8;
+  const SECS = { memo: 30, ask: 20, reveal: 8 };
+  const $ = id => document.getElementById(id);
+  const panel = $('panel'), msg = $('msg'), rnd = $('rnd'), seatsEl = $('seats'), hiveEl = $('hive'), targetEl = $('target');
+  const statusEl = $('status'), timerEl = $('timer'), tbar = $('tbar'), tfill = $('tfill');
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const code4 = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
+  const nick = () => { try { return localStorage.getItem('pm-nick') || ''; } catch (e) { return ''; } };
+  const saveNick = n => { try { localStorage.setItem('pm-nick', n); } catch (e) {} };
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const rint = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  const CPU_NAMES = ['Rosso', 'Lilla', 'Zolfo', 'Brace', 'Corno', 'Fumo', 'Pece'];
+
+  // ======== l'alveare: 19 caselle esagonali (coordinate assiali q, r con raggio 2) ========
+  const CELLS = [];
+  for (let r = -2; r <= 2; r++) for (let q = -2; q <= 2; q++) if (Math.abs(q + r) <= 2) CELLS.push({ q, r });
+  const idx = (q, r) => CELLS.findIndex(c => c.q === q && c.r === r);
+  // tutte le terne di caselle vicine in linea retta, nelle 3 direzioni
+  const LINES = [];
+  [[1, 0], [0, 1], [1, -1]].forEach(([dq, dr]) => CELLS.forEach(({ q, r }) => {
+    const l = [idx(q, r), idx(q + dq, r + dr), idx(q + 2 * dq, r + 2 * dr)];
+    if (l.every(i => i >= 0)) LINES.push(l);
+  }));
+  const lineKey = l => l.slice().sort((a, b) => a - b).join('-');
+  const LINE_SET = new Set(LINES.map(lineKey));
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRS';
+  const word = l => l.slice().sort((a, b) => a - b).map(i => LETTERS[i]).join('');
+
+  // ======== icona del giocatore (scelta insieme al nome) ========
+  const AVATARS = ['😈', '👹', '👻', '💀', '🤡', '🦊', '🐺', '🦉', '🐍', '🦇', '🐸', '🐙', '🦂', '🐗', '🐱', '🦁'];
+  const AV_BG = ['#8c1a26', '#6b3fa0', '#2f6b8f', '#3d4a5c', '#a8452c', '#c06a1f', '#4b5563', '#7a5a2a', '#2f6b47', '#4a2b5e', '#3f7a2a', '#8a3a6a', '#8f5a1f', '#6b4a3a', '#5a5a7a', '#a87a1f'];
+  const avOk = a => AVATARS.includes(a) ? a : null;
+  let myAv = (() => { try { return avOk(localStorage.getItem('pm-avatar')); } catch (e) { return null; } })() || AVATARS[5 + Math.floor(Math.random() * 11)];
+  try { localStorage.setItem('pm-avatar', myAv); } catch (e) {} // l'icona a caso resta la stessa anche dopo una ricarica
+  const avHtml = (a, cls) => avOk(a) ? `<span class="av${cls ? ' ' + cls : ''}" style="background:${AV_BG[AVATARS.indexOf(a)]}" aria-hidden="true">${a}</span>` : '';
+  const avPicker = () => `<p>Scegli la tua icona:</p><div class="avs">${AVATARS.map((a, i) => `<button type="button" class="avb${a === myAv ? ' on' : ''}" data-a="${a}" style="background:${AV_BG[i]}" aria-label="Icona ${a}" aria-pressed="${a === myAv}">${a}</button>`).join('')}</div>`;
+  function bindAvPicker() {
+    document.querySelectorAll('.avb').forEach(b => b.onclick = () => {
+      myAv = b.dataset.a;
+      try { localStorage.setItem('pm-avatar', myAv); } catch (e) {}
+      document.querySelectorAll('.avb').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    });
+  }
+
+  let peer = null, isHost = false, hostConn = null, myId = null, pub = null, practice = false, sel = [];
+
+  // ======== regole (usate solo da chi tiene il tavolo) ========
+  // stage: lobby → memo (30 s per guardare) → ask (esce il numero) → reveal → ask … → end
+  const fresh = () => ({ code: '', stage: 'lobby', round: 0, players: {}, order: [], inGame: [], conns: {}, cpuN: 0,
+    grid: [], found: [], target: 0, answers: {}, start: 0, result: null, deadline: 0, timer: null, cpuT: [] });
+  const H = fresh();
+  const sum = l => l.reduce((s, i) => s + H.grid[i], 0);
+  const freeLines = () => LINES.filter(l => !H.found.some(f => lineKey(f) === lineKey(l)));
+
+  function clearCpu() { H.cpuT.forEach(clearTimeout); H.cpuT = []; }
+
+  function setStage(st) {
+    H.stage = st; clearTimeout(H.timer);
+    const s = SECS[st];
+    if (s) { H.deadline = Date.now() + s * 1000; H.timer = setTimeout(() => onTimeout(st, H.round), s * 1000 + 50); }
+    else H.deadline = 0;
+  }
+
+  function onTimeout(st, round) {
+    if (H.stage !== st || H.round !== round) return;
+    if (st === 'memo' || st === 'reveal') { if (H.round >= ROUNDS) { setStage('end'); } else newRound(); }
+    else if (st === 'ask') finishRound();
+    broadcast();
+  }
+
+  // ogni diavoletto si ricorda una parte delle caselle, a volte sbagliando di uno
+  function cpuMemorize() {
+    H.inGame.forEach(id => {
+      const p = H.players[id]; if (!p.cpu) return;
+      p.mem = H.grid.map(v => Math.random() < p.skill ? (Math.random() < .12 ? Math.max(1, Math.min(9, v + (Math.random() < .5 ? -1 : 1))) : v) : null);
+    });
+  }
+  function cpuPlan() {
+    const open = new Set(H.found.flat());
+    H.inGame.forEach(id => {
+      const p = H.players[id]; if (!p.cpu) return;
+      const known = i => open.has(i) ? H.grid[i] : p.mem[i];
+      const cands = freeLines().filter(l => l.every(i => known(i) != null) && l.reduce((s, i) => s + known(i), 0) === H.target);
+      let pick = null, delay;
+      if (cands.length) { pick = cands[rint(0, cands.length - 1)]; delay = rint(3, 13); }
+      else if (Math.random() < .35) { const f = freeLines(); pick = f[rint(0, f.length - 1)]; delay = rint(10, 18); }
+      else { delay = rint(12, 18); }
+      const round = H.round;
+      H.cpuT.push(setTimeout(() => hostHandle(id, { type: 'answer', round, cells: pick }), delay * 1000));
+    });
+  }
+
+  function newRound() {
+    H.round++; H.answers = {}; H.result = null;
+    const f = freeLines();
+    H.target = sum(f[rint(0, f.length - 1)]);
+    H.start = Date.now();
+    setStage('ask'); cpuPlan();
+  }
+
+  function finishRound() {
+    clearCpu();
+    const order = Object.entries(H.answers).filter(([, a]) => a.cells).sort((x, y) => x[1].t - y[1].t);
+    const pts = {}, newly = [];
+    let rank = 0;
+    order.forEach(([id, a]) => {
+      const ok = sum(a.cells) === H.target && !H.found.some(f => lineKey(f) === lineKey(a.cells));
+      a.ok = ok;
+      if (ok) { pts[id] = [3, 2][rank] || 1; rank++; if (!newly.some(l => lineKey(l) === lineKey(a.cells))) newly.push(a.cells); }
+      else pts[id] = -1;
+    });
+    // linee giuste trovate in questo turno: si scoprono per tutti
+    newly.forEach(l => { if (!H.found.some(f => lineKey(f) === lineKey(l))) H.found.push(l); });
+    Object.entries(pts).forEach(([id, v]) => { H.players[id].score += v; });
+    const answers = Object.fromEntries(Object.entries(H.answers).map(([id, a]) => [id, { cells: a.cells, ok: !!a.ok, sec: a.cells ? Math.round((a.t - H.start) / 100) / 10 : null }]));
+    // se nessuno ha indovinato, si mostra una soluzione (senza scoprirla)
+    const sol = newly.length ? null : freeLines().find(l => sum(l) === H.target);
+    H.result = { answers, pts, newly, sol, target: H.target };
+    setStage('reveal');
+  }
+
+  function newPlayer(name, extra) { return { name: String(name || 'Giocatore').slice(0, 16), score: 0, online: true, ...extra }; }
+  function addCpu() {
+    const n = H.cpuN++;
+    H.players['cpu' + H.cpuN] = newPlayer(CPU_NAMES[n % CPU_NAMES.length], { cpu: true, av: AVATARS[n % 5], skill: [.55, .7, .45, .8, .6, .5, .65][n % 7] });
+    H.order.push('cpu' + H.cpuN);
+  }
+
+  function hostHandle(from, m, conn) {
+    const inG = H.inGame.includes(from);
+    if (m.type === 'join') {
+      if (conn) H.conns[from] = conn;
+      const prev = H.players[from];
+      H.players[from] = prev ? { ...prev, online: true, av: avOk(m.av) || prev.av } : newPlayer(m.name, { av: avOk(m.av) });
+      if (!prev) H.order.push(from);
+    } else if (m.type === 'cpu' && from === 'host' && H.stage === 'lobby' && H.order.length < MAX_PLAYERS) {
+      addCpu();
+    } else if (m.type === 'start' && from === 'host' && (H.stage === 'lobby' || H.stage === 'end')) {
+      H.order = H.order.filter(id => H.players[id].online);
+      if (H.order.length < MIN_PLAYERS) return;
+      H.inGame = H.order.slice(0, MAX_PLAYERS);
+      H.inGame.forEach(id => { H.players[id].score = 0; });
+      H.grid = CELLS.map(() => rint(1, 9)); H.found = []; H.round = 0; H.result = null; clearCpu();
+      cpuMemorize(); setStage('memo');
+    } else if (m.type === 'answer' && inG && H.stage === 'ask' && m.round === H.round && !(from in H.answers)) {
+      let cells = null;
+      if (Array.isArray(m.cells)) {
+        cells = m.cells.map(Number);
+        if (cells.length !== 3 || !LINE_SET.has(lineKey(cells))) return;
+      }
+      H.answers[from] = { cells, t: Date.now() };
+      if (H.inGame.every(id => id in H.answers)) finishRound();
+    } else if (m.type === 'next' && from === 'host' && (H.stage === 'reveal' || H.stage === 'memo')) {
+      if (H.round >= ROUNDS) setStage('end'); else newRound();
+    } else return;
+    broadcast();
+  }
+
+  function stateFor(id) {
+    const st = H.stage, show = st === 'memo' || st === 'end';
+    const open = new Set(H.found.flat());
+    return {
+      code: H.code, stage: st, round: H.round, order: H.order, inGame: H.inGame, practice,
+      left: H.deadline ? Math.max(0, H.deadline - Date.now()) : null, total: (SECS[st] || 0) * 1000,
+      // i numeri coperti non escono dal telefono di chi tiene il tavolo, tranne durante i 30 secondi e alla fine
+      grid: H.grid.map((v, i) => show || open.has(i) ? v : null), found: H.found,
+      target: st === 'ask' || st === 'reveal' ? H.target : null,
+      players: Object.fromEntries(Object.entries(H.players).map(([pid, p]) => [pid, { name: p.name, av: p.av, score: p.score, online: p.online, cpu: !!p.cpu, answered: pid in H.answers }])),
+      myAnswer: H.answers[id] ? H.answers[id].cells : undefined,
+      result: st === 'reveal' || st === 'end' ? H.result : null
+    };
+  }
+
+  function broadcast() {
+    Object.entries(H.conns).forEach(([id, c]) => { try { if (c.open) c.send({ type: 'state', state: stateFor(id) }); } catch (e) {} });
+    pub = stateFor('host'); pub.recv = Date.now(); render();
+  }
+
+  function act(m) { if (isHost) hostHandle('host', m); else if (hostConn && hostConn.open) hostConn.send(m); }
+
+  // ======== timer ben visibile ========
+  setInterval(drawTimer, 250);
+  function drawTimer() {
+    if (!pub || pub.left == null || !pub.total) { timerEl.textContent = ''; tbar.hidden = true; statusEl.classList.remove('live', 'hurry'); return; }
+    const ms = pub.left - (Date.now() - pub.recv), sec = Math.max(0, Math.ceil(ms / 1000));
+    timerEl.textContent = sec + 's'; tbar.hidden = false;
+    tfill.style.width = Math.max(0, Math.min(100, ms / pub.total * 100)) + '%';
+    statusEl.classList.add('live'); statusEl.classList.toggle('hurry', sec <= 5 && pub.stage !== 'reveal');
+  }
+
+  // ======== rete ========
+  const GAME = "L'Alveare";
+  let inviteCode = (() => { const t = new URLSearchParams(location.search).get('t'); return t && /^[A-Za-z]{4}$/.test(t) ? t.toUpperCase() : null; })();
+  const inviteUrl = code => location.origin + location.pathname + '?t=' + code;
+  const readCode = v => { const m = String(v).match(/[?&]t=([A-Za-z]{4})/); return (m ? m[1] : String(v).trim()).toUpperCase(); };
+  function inviteHtml(code) {
+    return `<p><b>Invita gli amici:</b> manda il link, lo aprono, scrivono il nome e sono al tavolo.</p>
+      <div class="row"><button class="btn wa" id="wa">Invia su WhatsApp</button><button class="btn sec" id="share">${navigator.share ? 'Condividi…' : 'Copia il link'}</button></div>
+      <p class="link" id="invlink">${esc(inviteUrl(code))}</p>`;
+  }
+  function bindInvite(code) {
+    const url = inviteUrl(code), text = `Vieni a giocare a ${GAME} con me! Apri il link e scrivi il tuo nome:`;
+    $('wa').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), '_blank', 'noopener'); };
+    $('share').onclick = async () => {
+      if (navigator.share) { try { await navigator.share({ title: GAME, text, url }); } catch (e) {} return; }
+      try { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copiato!'; }
+      catch (e) { const r = document.createRange(); r.selectNodeContents($('invlink')); getSelection().removeAllRanges(); getSelection().addRange(r); }
+    };
+  }
+  function invited() {
+    msg.textContent = 'Sei invitato';
+    panel.innerHTML = `<h2>Ti hanno invitato al tavolo</h2>
+      <p>Tavolo <b class="code">${inviteCode}</b>. Scrivi il tuo nome e tocca Entra.</p>
+      <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" autocomplete="nickname" value="${esc(nick())}">
+      ${avPicker()}
+      <div class="row"><button class="btn" id="go">Entra al tavolo</button></div>
+      <div class="row"><button class="btn sec" id="mine">No, crea un tavolo mio</button></div>`;
+    const go = () => { const n = $('nick').value.trim(); if (!n) return $('nick').focus(); saveNick(n); joinTable(inviteCode, n); };
+    bindAvPicker();
+    $('go').onclick = go;
+    $('nick').onkeydown = e => { if (e.key === 'Enter') go(); };
+    $('mine').onclick = () => { inviteCode = null; try { history.replaceState(null, '', location.pathname); } catch (e) {} lobby(); };
+    if (!nick()) $('nick').focus();
+  }
+  function lobby() {
+    msg.textContent = 'Gioco online'; rnd.textContent = ''; seatsEl.innerHTML = ''; hiveEl.hidden = true; targetEl.hidden = true; drawTimer();
+    if (inviteCode && typeof Peer !== 'undefined') return invited();
+    const online = typeof Peer !== 'undefined';
+    panel.innerHTML = `<h2>Siediti al tavolo</h2>
+      <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">
+      ${avPicker()}
+      ${online ? `<div class="row"><button class="btn" id="host">Crea un tavolo</button></div>
+      <p>Hai ricevuto un link? Aprilo e basta. Hai solo il codice di 4 lettere? Scrivilo qui:</p>
+      <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="btn sec" id="join">Entra</button></div>`
+      : '<p>Il gioco online qui non si carica. Puoi provare da solo contro i diavoletti.</p>'}
+      <div class="row"><button class="btn ${online ? 'sec' : ''}" id="prova">Prova contro i diavoletti</button></div>`;
+    bindAvPicker();
+    const name = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); return n; };
+    if (online) {
+      $('host').onclick = () => createTable(name());
+      $('join').onclick = () => { const c = readCode($('code').value); if (c.length !== 4) return $('code').focus(); joinTable(c, name()); };
+    }
+    $('prova').onclick = () => practiceTable(name());
+  }
+
+  function netError(text) {
+    panel.innerHTML = `<p>${text}</p><div class="row"><button class="btn" id="back">Indietro</button></div>`;
+    $('back').onclick = () => { leave(); lobby(); };
+  }
+
+  function setupHost(name, code) {
+    myId = 'host'; H.code = code;
+    H.players = { host: newPlayer(name, { av: myAv }) }; H.order = ['host'];
+  }
+
+  // prova da soli: il tavolo resta su questo telefono, gli altri sono diavoletti
+  function practiceTable(name) {
+    isHost = true; practice = true; setupHost(name, 'PROVA');
+    while (H.order.length < 4) addCpu();
+    broadcast();
+  }
+
+  function createTable(name, tries = 0) {
+    isHost = true; practice = false; panel.innerHTML = '<p>Creo il tavolo…</p>';
+    const code = code4();
+    peer = new Peer(PREFIX + code);
+    peer.on('open', () => {
+      setupHost(name, code);
+      peer.on('connection', conn => {
+        conn.on('data', m => hostHandle(conn.peer, m, conn));
+        conn.on('close', () => { if (H.players[conn.peer]) H.players[conn.peer].online = false; delete H.conns[conn.peer]; broadcast(); });
+      });
+      broadcast();
+    });
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id' && tries < 5) { peer.destroy(); return createTable(name, tries + 1); }
+      netError('Non riesco a creare il tavolo. Controlla la connessione e riprova.');
+    });
+  }
+
+  function joinTable(code, name) {
+    isHost = false; practice = false; panel.innerHTML = `<p>Mi collego al tavolo ${esc(code)}…</p>`;
+    const lost = `Non trovo il tavolo ${esc(code)}. Chi l'ha creato deve tenere la pagina aperta. Se il link o il codice è vecchio, chiedine uno nuovo.`;
+    peer = new Peer();
+    peer.on('open', id => {
+      myId = id;
+      hostConn = peer.connect(PREFIX + code, { reliable: true });
+      const t = setTimeout(() => netError(lost), 10000);
+      hostConn.on('open', () => { clearTimeout(t); hostConn.send({ type: 'join', name, av: myAv }); });
+      hostConn.on('data', m => { clearTimeout(t); if (m.type === 'state') { pub = m.state; pub.recv = Date.now(); render(); } });
+      hostConn.on('close', () => netError('Il tavolo è stato chiuso: chi l\'ha creato è uscito o ha perso la connessione.'));
+    });
+    peer.on('error', e => netError(e.type === 'peer-unavailable' ? lost : 'Problema di connessione. Riprova.'));
+  }
+
+  function leave() {
+    try { if (peer) peer.destroy(); } catch (e) {}
+    clearTimeout(H.timer); clearCpu();
+    peer = null; hostConn = null; pub = null; isHost = false; practice = false;
+    Object.assign(H, fresh());
+  }
+
+  // ======== disegno ========
+  const who = id => avHtml(pub.players[id] && pub.players[id].av) + esc(nameOf(id));
+  const nameOf = id => (pub.players[id] ? pub.players[id].name : 'Giocatore') + (id === myId ? ' (tu)' : '');
+  let lastKey = '';
+  const isLine = s => s.length === 3 && LINE_SET.has(lineKey(s));
+  const foundKey = () => new Set((pub.found || []).map(lineKey));
+
+  function hive(mode) {
+    hiveEl.hidden = false;
+    const r = pub.result, mine = r && r.answers[myId] ? r.answers[myId] : null;
+    const foundCells = new Set((pub.found || []).flat());
+    hiveEl.innerHTML = CELLS.map(({ q, r: rr }, i) => {
+      const x = 50 + (q + rr / 2) * 19.2, y = 50 + rr * 18.4;
+      const v = pub.grid[i];
+      const cls = ['hx', v != null ? 'open' : '', foundCells.has(i) && pub.stage !== 'memo' ? 'found' : '', mode === 'pick' ? 'pick' : '', sel.includes(i) ? 'sel' : '',
+        mine && mine.cells && mine.cells.includes(i) ? (mine.ok ? 'hit' : 'miss') : ''].join(' ');
+      const label = v != null ? v : `<span class="lt">${LETTERS[i]}</span>`;
+      return `<button class="${cls}" data-i="${i}" style="left:${x}%;top:${y}%" ${mode === 'pick' ? '' : 'tabindex="-1"'} aria-label="Casella ${LETTERS[i]}${v != null ? ', ' + v : ''}"><span>${label}</span></button>`;
+    }).join('');
+    if (mode === 'pick') hiveEl.querySelectorAll('.hx').forEach(b => b.onclick = () => {
+      const i = Number(b.dataset.i);
+      sel = sel.includes(i) ? sel.filter(x => x !== i) : [...sel, i].slice(-3);
+      render();
+    });
+  }
+
+  function seats() {
+    const st = pub.stage, ids = st === 'lobby' ? pub.order.filter(id => pub.players[id].online) : pub.inGame, r = pub.result;
+    const top = st === 'end' ? Math.max(...ids.map(id => pub.players[id].score)) : null;
+    seatsEl.innerHTML = ids.map(id => {
+      const p = pub.players[id];
+      let info = '';
+      if (st === 'lobby') info = p.cpu ? 'Giocatore del computer' : 'Pronto';
+      else if (st === 'ask') info = p.answered ? 'ha risposto' : 'sta cercando…';
+      else if (st === 'reveal' && r) {
+        const a = r.answers[id], v = r.pts[id];
+        info = !a ? 'non ha risposto' : !a.cells ? 'ha passato' : `${word(a.cells)} in ${String(a.sec).replace('.', ',')} s · <span class="${v > 0 ? 'g' : 'z'}">${v > 0 ? '+' : ''}${v}</span>`;
+      } else if (st === 'memo') info = 'memorizza…';
+      if (!p.online) info += ' · scollegato';
+      return `<div class="seat${id === myId ? ' me' : ''}${top != null && p.score === top ? ' win' : ''}"><span class="nm">${who(id)}</span><span class="pt">${p.score}</span><span class="info">${info}</span></div>`;
+    }).join('');
+  }
+
+  function render() {
+    if (!pub) return;
+    drawTimer();
+    const st = pub.stage, playing = pub.inGame.includes(myId), me = pub.players[myId];
+    if (st + pub.round !== lastKey) { sel = []; lastKey = st + pub.round; }
+    rnd.textContent = st === 'lobby' ? '' : st === 'memo' ? 'Memorizza' : `Turno ${pub.round}/${ROUNDS}`;
+    targetEl.hidden = pub.target == null;
+    if (pub.target != null) targetEl.innerHTML = `<small>Trova 3 caselle in fila che fanno</small><b>${pub.target}</b>`;
+    seats();
+    const exit = `<button class="btn sec" id="exit">${pub.practice ? 'Esci dalla prova' : isHost ? 'Chiudi il tavolo' : 'Esci dal tavolo'}</button>`;
+    const bindExit = () => { $('exit').onclick = () => { leave(); lobby(); }; };
+
+    if (st === 'lobby') {
+      hiveEl.hidden = true;
+      msg.textContent = pub.practice ? 'Prova contro i diavoletti' : 'Si aspettano i giocatori';
+      const n = pub.order.filter(id => pub.players[id].online).length;
+      panel.innerHTML = `<h2>Al tavolo</h2>
+        ${pub.practice ? '<p>Giochi tu contro 3 diavoletti del computer. Qualcuno ha buona memoria, qualcuno meno.</p>'
+          : `<p>Codice del tavolo: <b class="code">${esc(pub.code)}</b></p>${isHost ? inviteHtml(pub.code) : ''}
+        <p>Servono almeno ${MIN_PLAYERS} giocatori: se sei solo, aggiungi un diavoletto del computer.</p>`}
+        <div class="row">${isHost ? `<button class="btn" id="start" ${n >= MIN_PLAYERS ? '' : 'disabled'}>Inizia la partita</button>${pub.practice ? '' : `<button class="btn sec" id="cpu" ${n < MAX_PLAYERS ? '' : 'disabled'}>Aggiungi un diavoletto</button>`}` : '<p>Aspetta che chi ha creato il tavolo inizi la partita.</p>'}${exit}</div>`;
+      if (isHost) { $('start').onclick = () => act({ type: 'start' }); if ($('cpu')) $('cpu').onclick = () => act({ type: 'cpu' }); if (!pub.practice) bindInvite(pub.code); }
+      bindExit(); return;
+    }
+    if (!playing) {
+      hive('view'); msg.textContent = 'Partita in corso';
+      panel.innerHTML = `<p>Questa partita è già iniziata. Entrerai nella prossima.</p><div class="row">${exit}</div>`;
+      bindExit(); return;
+    }
+    if (st === 'memo') {
+      hive('view'); msg.textContent = 'Guarda bene i numeri!';
+      panel.innerHTML = `<p>Fra poco le caselle si coprono. Poi uscirà un numero e dovrai trovare <b>3 caselle una accanto all'altra, in linea retta</b>, che lo sommano.</p>
+        ${isHost ? '<div class="row"><button class="btn sec" id="next">Abbiamo finito, copri</button></div>' : ''}`;
+      if (isHost) $('next').onclick = () => act({ type: 'next' });
+      return;
+    }
+    if (st === 'ask') {
+      if (pub.myAnswer !== undefined) {
+        hive('view'); msg.textContent = 'Risposta mandata';
+        panel.innerHTML = `<p>${pub.myAnswer ? `Hai scelto <b>${word(pub.myAnswer)}</b>.` : 'Hai passato.'} Si aspettano gli altri.</p>`;
+        return;
+      }
+      hive('pick'); msg.textContent = 'Tocca 3 caselle in fila';
+      const fk = foundKey(), ok = isLine(sel) && !fk.has(lineKey(sel));
+      const hint = sel.length < 3 ? `Toccate ${sel.length} di 3.` : !isLine(sel) ? 'Queste 3 non sono in fila.' : fk.has(lineKey(sel)) ? 'Questa linea è già stata trovata.' : 'Pronta: conferma!';
+      panel.innerHTML = `<p>${hint} Giusto: +3 al primo, +2 al secondo, +1 agli altri. Sbagliato: −1.</p>
+        <div class="row"><button class="btn" id="ok" ${ok ? '' : 'disabled'}>Conferma</button><button class="btn sec" id="pass">Passo</button></div>`;
+      $('ok').onclick = () => act({ type: 'answer', round: pub.round, cells: sel });
+      $('pass').onclick = () => act({ type: 'answer', round: pub.round, cells: null });
+      return;
+    }
+    const r = pub.result;
+    if (st === 'reveal') {
+      hive('view');
+      const a = r.answers[myId], v = r.pts[myId];
+      msg.textContent = 'Com\'è andata';
+      const head = !a ? 'Tempo scaduto' : !a.cells ? 'Hai passato' : a.ok ? `Giusto! +${v}` : 'Sbagliato: −1';
+      const solTxt = r.newly.length ? `Linee trovate: <b>${r.newly.map(word).join(', ')}</b> (ora scoperte).` : r.sol ? `Nessuno l'ha trovata. Una soluzione era <b>${word(r.sol)}</b>.` : '';
+      panel.innerHTML = `<h2>${head}</h2><p>${solTxt}</p>
+        <div class="row">${isHost ? `<button class="btn" id="next">${pub.round >= ROUNDS ? 'Classifica finale' : 'Turno successivo'}</button>` : '<p>Il turno successivo parte da solo.</p>'}${exit}</div>`;
+      if (isHost) $('next').onclick = () => act({ type: 'next' });
+      bindExit(); return;
+    }
+    hive('view');
+    const ranked = pub.inGame.slice().sort((a, b) => pub.players[b].score - pub.players[a].score);
+    const best = pub.players[ranked[0]].score;
+    const champs = ranked.filter(id => pub.players[id].score === best).map(id => who(id));
+    msg.textContent = 'Fine partita';
+    panel.innerHTML = `<h2>${champs.length > 1 ? 'Pareggio tra ' + champs.join(' e ') : 'Vince ' + champs[0]} con ${best} punti</h2>
+      <p>${ranked.map((id, i) => `${i + 1}. <b>${who(id)}</b> ${pub.players[id].score}`).join(' · ')}</p>
+      <div class="row">${isHost ? '<button class="btn" id="again">Nuova partita</button>' : ''}${exit}</div>`;
+    if (isHost) $('again').onclick = () => act({ type: 'start' });
+    bindExit();
+  }
+
+  lobby();
+})();
+</script>
+</body>
+</html>

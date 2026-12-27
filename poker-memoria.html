@@ -136,6 +136,13 @@ input[type=text] {
 .rules summary { cursor: pointer; font-weight: 700; color: var(--fg); }
 @media (prefers-reduced-motion: reduce) { .cardx { transition: none; } }
 @media (max-width: 420px) { .grid { gap: 7px; } .table { padding: 12px; } }
+/* icona di ogni giocatore: un disegno in un cerchio colorato */
+.av { display: inline-flex; align-items: center; justify-content: center; width: 1.7em; height: 1.7em; border-radius: 50%; font-size: 1em; line-height: 1; flex: none; vertical-align: middle; margin-right: .35em; box-shadow: inset 0 0 0 2px rgba(247,235,224,.25); }
+.av.big { width: 64px; height: 64px; font-size: 36px; margin: 0; }
+.avs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.avb { color: inherit; aspect-ratio: 1; border: 0; border-radius: 50%; font-size: clamp(18px, 5vw, 24px); cursor: pointer; padding: 0; box-shadow: inset 0 0 0 2px rgba(247,235,224,.2); }
+.avb.on { box-shadow: 0 0 0 3px var(--accent); transform: scale(1.08); }
+@media (prefers-reduced-motion: reduce) { .avb.on { transform: none; } }
 </style>
 </head>
 <body>
@@ -325,6 +332,21 @@ input[type=text] {
   };
   function nick() { try { return localStorage.getItem('pm-nick') || ''; } catch (e) { return ''; } }
   function saveNick(n) { try { localStorage.setItem('pm-nick', n); } catch (e) {} }
+  // ======== icona del giocatore (scelta insieme al nome) ========
+  const AVATARS = ['😈', '👹', '👻', '💀', '🤡', '🦊', '🐺', '🦉', '🐍', '🦇', '🐸', '🐙', '🦂', '🐗', '🐱', '🦁'];
+  const AV_BG = ['#8c1a26', '#6b3fa0', '#2f6b8f', '#3d4a5c', '#a8452c', '#c06a1f', '#4b5563', '#7a5a2a', '#2f6b47', '#4a2b5e', '#3f7a2a', '#8a3a6a', '#8f5a1f', '#6b4a3a', '#5a5a7a', '#a87a1f'];
+  const avOk = a => AVATARS.includes(a) ? a : null;
+  let myAv = (() => { try { return avOk(localStorage.getItem('pm-avatar')); } catch (e) { return null; } })() || AVATARS[5 + Math.floor(Math.random() * 11)];
+  try { localStorage.setItem('pm-avatar', myAv); } catch (e) {} // l'icona a caso resta la stessa anche dopo una ricarica
+  const avHtml = (a, cls) => avOk(a) ? `<span class="av${cls ? ' ' + cls : ''}" style="background:${AV_BG[AVATARS.indexOf(a)]}" aria-hidden="true">${a}</span>` : '';
+  const avPicker = () => `<p>Scegli la tua icona:</p><div class="avs">${AVATARS.map((a, i) => `<button type="button" class="avb${a === myAv ? ' on' : ''}" data-a="${a}" style="background:${AV_BG[i]}" aria-label="Icona ${a}" aria-pressed="${a === myAv}">${a}</button>`).join('')}</div>`;
+  function bindAvPicker() {
+    document.querySelectorAll('.avb').forEach(b => b.onclick = () => {
+      myAv = b.dataset.a;
+      try { localStorage.setItem('pm-avatar', myAv); } catch (e) {}
+      document.querySelectorAll('.avb').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    });
+  }
   const rid = n => Array.from({ length: n }, () => 'abcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 36)]).join('');
   function myPid() { let p = store.get('pm-pid'); if (!p) { p = 'p' + rid(10); store.set('pm-pid', p); } return p; }
   const code4 = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
@@ -356,9 +378,11 @@ input[type=text] {
     panel.innerHTML = `<h2>Ti hanno invitato al tavolo</h2>
       <p>Tavolo <b class="code">${inviteCode}</b>. Scrivi il tuo nome e tocca Entra.</p>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" autocomplete="nickname" value="${esc(nick())}">
+      ${avPicker()}
       <div class="row"><button class="" id="go">Entra al tavolo</button></div>
       <div class="row"><button class="sec" id="mine">No, crea un tavolo mio</button></div>`;
     const go = () => { const n = $('nick').value.trim(); if (!n) return $('nick').focus(); saveNick(n); joinTable(inviteCode, n); };
+    bindAvPicker();
     $('go').onclick = go;
     $('nick').onkeydown = e => { if (e.key === 'Enter') go(); };
     $('mine').onclick = () => { inviteCode = null; try { history.replaceState(null, '', location.pathname); } catch (e) {} setup(); };
@@ -374,9 +398,11 @@ input[type=text] {
     panel.innerHTML = `<h2>Gioca online</h2>
       <p>Ognuno gioca dal suo telefono. Crea un tavolo e manda il link agli amici su WhatsApp: lo aprono, scrivono il nome e giocate. Hai ricevuto un link? Aprilo e basta.</p>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">
+      ${avPicker()}
       <div class="row"><button id="host">Crea un tavolo</button></div>
       <p>Hai solo il codice di 4 lettere? Scrivilo qui:</p>
       <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="sec" id="join">Entra</button></div>`;
+    bindAvPicker();
     $('host').onclick = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); createTable(n); };
     $('join').onclick = () => {
       const n = $('nick').value.trim() || 'Giocatore'; saveNick(n);
@@ -397,7 +423,7 @@ input[type=text] {
 
   // ---------------- host ----------------
   function createTable(name) {
-    Object.assign(H, { code: code4(), players: { host: { name, pts: 0, online: true, lastSeen: Date.now() } }, round: 0, dealtAt: 0, sixteen: [], commons: [], inRound: [], picks: {}, revealed: false, conns: {} });
+    Object.assign(H, { code: code4(), players: { host: { name, av: myAv, pts: 0, online: true, lastSeen: Date.now() } }, round: 0, dealtAt: 0, sixteen: [], commons: [], inRound: [], picks: {}, revealed: false, conns: {} });
     openHost(0, false);
   }
   function resumeHost() {
@@ -481,7 +507,7 @@ input[type=text] {
       if (prevConn && prevConn !== conn) { prevConn._pid = null; try { prevConn.close(); } catch (e) {} }
       conn._pid = pid; H.conns[pid] = conn;
       const prev = H.players[pid];
-      H.players[pid] = { name, pts: prev ? prev.pts : 0, online: true, lastSeen: Date.now() };
+      H.players[pid] = { name, av: avOk(m.av) || (prev && prev.av) || null, pts: prev ? prev.pts : 0, online: true, lastSeen: Date.now() };
     } else if (m.type === 'ping') {
       if (p0 && !p0.online) { p0.online = true; p0.offSince = 0; } else return; // nulla da annunciare
     } else if (m.type === 'leave') {
@@ -500,7 +526,7 @@ input[type=text] {
       if (H.inRound.includes(CPU)) H.picks[CPU] = cpuPick();
     } else if (m.type === 'cpu') {
       if (from !== 'host') return;
-      if (m.on && !H.players[CPU]) H.players[CPU] = { name: 'Diavolo (computer)', pts: H.cpuPts || 0, online: true };
+      if (m.on && !H.players[CPU]) H.players[CPU] = { name: 'Diavolo (computer)', av: '😈', pts: H.cpuPts || 0, online: true };
       else if (!m.on && H.players[CPU]) {
         H.cpuPts = H.players[CPU].pts; delete H.players[CPU];
         if (!H.revealed) { H.inRound = H.inRound.filter(id => id !== CPU); delete H.picks[CPU]; }
@@ -554,7 +580,7 @@ input[type=text] {
       code: H.code, round: H.round, over: H.over || null, sixteen: H.sixteen, commons: H.commons, inRound: H.inRound,
       memoLeft: H.round ? Math.max(0, H.dealtAt + MEMO_SECONDS * 1000 - now) : 0,
       pickLeft: H.round ? Math.max(0, H.dealtAt + (MEMO_SECONDS + PICK_SECONDS) * 1000 - now) : 0,
-      players: Object.fromEntries(Object.entries(H.players).map(([id, p]) => [id, { name: p.name, pts: p.pts, online: p.online, ready: !!H.picks[id] }])),
+      players: Object.fromEntries(Object.entries(H.players).map(([id, p]) => [id, { name: p.name, av: p.av, pts: p.pts, online: p.online, ready: !!H.picks[id] }])),
       // le scelte partono verso i telefoni solo quando tutti hanno scelto
       reveal: H.revealed ? H.picks : null
     };
@@ -591,7 +617,7 @@ input[type=text] {
       const c = me.connect(PREFIX + joinCode, { reliable: true });
       c.on('open', () => {
         clearTimeout(t); hostConn = c; everConnected = true; retries = 0; lastData = Date.now();
-        c.send({ type: 'join', pid: myId, name: joinName });
+        c.send({ type: 'join', pid: myId, name: joinName, av: myAv });
         keepAwake();
       });
       c.on('data', m => {
@@ -668,6 +694,7 @@ input[type=text] {
   function act(m) { if (isHost) hostHandle('host', m); else if (hostConn && hostConn.open) hostConn.send(m); }
 
   // ---- disegno ----
+  const who = id => avHtml(pub.players[id] && pub.players[id].av) + esc(nameOf(id));
   const nameOf = id => (pub.players[id] && pub.players[id].name) || 'Giocatore';
 
   function phaseOnline() {
@@ -694,8 +721,8 @@ input[type=text] {
     if (!online || !pub) return;
     const ids = Object.keys(pub.players).filter(id => pub.players[id].online || id === myId);
     const away = Object.keys(pub.players).filter(id => !pub.players[id].online && id !== myId);
-    scoresEl.innerHTML = `<span>Punti (fino a ${TARGET}):</span>` + ids.map(id => `<span>${esc(nameOf(id))}${id === myId ? ' (tu)' : ''} <b>${pub.players[id].pts}</b></span>`).join('')
-      + away.map(id => `<span style="opacity:.55">${esc(nameOf(id))} (scollegato) <b>${pub.players[id].pts}</b></span>`).join('');
+    scoresEl.innerHTML = `<span>Punti (fino a ${TARGET}):</span>` + ids.map(id => `<span>${who(id)}${id === myId ? ' (tu)' : ''} <b>${pub.players[id].pts}</b></span>`).join('')
+      + away.map(id => `<span style="opacity:.55">${who(id)} (scollegato) <b>${pub.players[id].pts}</b></span>`).join('');
     const exitBtn = `<button class="sec" id="exit">${isHost ? 'Chiudi il tavolo' : 'Esci dal tavolo'}</button>`;
     const redealBtn = isHost ? '<button class="sec" id="redeal">Nuova mano</button>' : '';
     const bindExit = () => {
@@ -713,7 +740,7 @@ input[type=text] {
       msg.textContent = 'Tavolo online'; showTable(false);
       panel.innerHTML = `<h2>Al tavolo</h2>${codeLine}
         ${inviteHtml(pub.code)}
-        <p>Seduti: ${ids.map(id => esc(nameOf(id))).join(', ')}</p>
+        <p>Seduti: ${ids.map(id => who(id)).join(', ')}</p>
         <p>Ogni mano dà punti a tutti: carta alta 1, coppia 2, doppia coppia 3, tris 4, scala 5, colore 6, full 7, poker 8, scala colore 9. Vince chi arriva per primo a ${TARGET} punti.</p>
         ${cpuBox}
         <div class="row"><button id="deal">Distribuisci le carte</button>${exitBtn}</div>`;
@@ -726,7 +753,7 @@ input[type=text] {
       renderGrid('down'); renderCommons(); msg.textContent = 'Mano in corso';
       const left = pub.inRound.filter(id => !pub.players[id] || !pub.players[id].ready);
       panel.innerHTML = `${codeLine}<p>${inAtStart ? 'Tempo scaduto: non hai scelto in tempo. Giochi la prossima mano.' : 'Questa mano è già iniziata. Entrerai nella prossima.'}</p>
-        ${left.length ? `<p>Stanno ancora scegliendo: ${left.map(id => esc(nameOf(id))).join(', ')}.</p>` : ''}
+        ${left.length ? `<p>Stanno ancora scegliendo: ${left.map(id => who(id)).join(', ')}.</p>` : ''}
         <div class="row">${redealBtn}${exitBtn}</div>`;
       bindExit(); return;
     }
@@ -764,7 +791,7 @@ input[type=text] {
       if (missing.length) drawTimer(pickAll - Date.now(), PICK_SECONDS); else drawTimer(null);
       const off = missing.filter(id => pub.players[id] && !pub.players[id].online);
       panel.innerHTML = `<p>Hai scelto <b>${myPicks ? myPicks.map(i => LETTERS[i]).join(' + ') : ''}</b>.</p>
-        ${missing.length ? `<p>Stanno ancora scegliendo: ${missing.map(id => esc(nameOf(id)) + (off.includes(id) ? ' (scollegato, verrà saltato tra poco)' : '')).join(', ')}.</p>` : ''}
+        ${missing.length ? `<p>Stanno ancora scegliendo: ${missing.map(id => who(id) + (off.includes(id) ? ' (scollegato, verrà saltato tra poco)' : '')).join(', ')}.</p>` : ''}
         <div class="row">${missing.length ? '<button class="sec" id="skip">Continua senza di loro</button>' : ''}${redealBtn}${exitBtn}</div>`;
       if ($('skip')) $('skip').onclick = () => act({ type: 'skip', round });
       bindExit(); return;
@@ -773,7 +800,7 @@ input[type=text] {
     renderGrid('reveal');
     const res = pub.inRound.filter(id => pub.reveal[id]).map(id => {
       const pick = pub.reveal[id], two = pick.map(i => pub.sixteen[i]);
-      return { id, name: nameOf(id), pick, two, ev: evaluate([...pub.commons, ...two]) };
+      return { id, name: nameOf(id), av: pub.players[id] && pub.players[id].av, pick, two, ev: evaluate([...pub.commons, ...two]) };
     });
     if (!res.length) {
       renderCommons(); msg.textContent = 'Mano annullata';
@@ -786,7 +813,7 @@ input[type=text] {
     const top = winners[0];
     renderCommons(top.pick.map((i, k) => ({ c: top.two[k], l: LETTERS[i] })));
     const over = pub.over && pub.over.filter(id => pub.players[id]);
-    const overNames = over && over.length ? over.map(id => esc(nameOf(id))).join(' e ') : '';
+    const overNames = over && over.length ? over.map(id => who(id)).join(' e ') : '';
     const overPts = over && over.length ? pub.players[over[0]].pts : 0;
     msg.textContent = overNames ? `Partita finita!` : winners.length > 1 ? 'Pareggio!' : `Vince ${top.name}!`;
     res.sort((a, b) => cmp(b.ev.score, a.ev.score));
@@ -794,7 +821,7 @@ input[type=text] {
       <h2>${winners.length > 1 ? 'Miglior punto: pari tra ' + winners.map(w => esc(w.name)).join(' e ') : 'Miglior punto: ' + esc(top.name)}</h2>
       <div class="results">${res.map(r => `
         <div class="res${winners.includes(r) ? ' win' : ''}">
-          <span class="nm">${esc(r.name)}${r.id === myId ? ' (tu)' : ''}</span><span class="hand">${r.ev.name} +${r.ev.cat + 1}</span>
+          <span class="nm">${avHtml(r.av)}${esc(r.name)}${r.id === myId ? ' (tu)' : ''}</span><span class="hand">${r.ev.name} +${r.ev.cat + 1}</span>
           <span class="cards">${r.pick.map((i, k) => `<span class="mini" aria-label="${LETTERS[i]}: ${label(r.two[k])}">${cardFace(r.two[k])}<span class="tag">${LETTERS[i]}</span></span>`).join('')}</span>
         </div>`).join('')}</div>
       ${cpuBox}

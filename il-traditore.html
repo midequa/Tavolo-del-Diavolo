@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Il Traditore</title>
+<meta name="claude:search" content="Gioco di deduzione per 4-8 giocatori, ognuno dal suo telefono e senza parlare. Tutti conoscono un numero segreto tranne il traditore; a turno si tocca un indizio sul numero, poi si vota chi è il traditore. Tavolo rosso scuro con la lista degli indizi.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;600;700&display=swap">
+<style>
+/* Layout: colonna unica. In alto stato e timer, poi il numero segreto (o il ruolo di traditore) e gli indizi in ordine, in fondo il pannello delle scelte. */
+:root {
+  --bg: #1a0a0c; --felt: #4a1016; --felt-edge: #2c0a0e; --panel: #2a1013; --fg: #f7ebe0; --muted: #c9a99c;
+  --accent: #ffb23e; --card: #fbf7f0; --ink: #1d1416; --good: #7fe0a0; --bad: #ff7a7a;
+  --display: "Bricolage Grotesque", "Arial Black", system-ui, sans-serif;
+  --body: "Figtree", system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px;
+  padding: 16px max(16px, env(safe-area-inset-right, 0px)) 28px max(16px, env(safe-area-inset-left, 0px)); }
+.wrap { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+h1 { font-family: var(--display); font-weight: 800; font-size: clamp(22px, 6vw, 30px); margin: 0; }
+h1 span { color: var(--accent); }
+h1 a { color: inherit; text-decoration: none; }
+.table { background: radial-gradient(ellipse at 50% 30%, var(--felt), var(--felt-edge)); border-radius: 18px; padding: 14px;
+  display: flex; flex-direction: column; gap: 10px; box-shadow: inset 0 0 0 2px rgba(255,178,62,.18); }
+.status { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.status .msg { font-weight: 700; }
+.status .rnd { font-family: var(--display); color: var(--accent); font-variant-numeric: tabular-nums; }
+.timer { font-family: var(--display); font-size: 30px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.tbar { flex-basis: 100%; height: 8px; border-radius: 4px; background: rgba(247,235,224,.15); overflow: hidden; }
+.tbar i { display: block; height: 100%; width: 100%; background: var(--accent); transition: width .5s linear; }
+.status.live { position: sticky; top: 0; z-index: 5; background: var(--felt-edge); margin: -4px -6px 0; padding: 8px 10px; border-radius: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.status.hurry .timer { color: #ff5a5a; animation: pulse .5s ease-in-out infinite alternate; }
+.status.hurry .tbar i { background: #ff5a5a; }
+@keyframes pulse { to { transform: scale(1.12); } }
+.seats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seat { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; padding: 9px 11px; border-radius: 12px; background: rgba(26,10,12,.45); min-width: 0; }
+.seat.me { box-shadow: inset 0 0 0 2px rgba(247,235,224,.35); }
+.seat.mate { box-shadow: inset 0 0 0 2px var(--accent); background: rgba(255,178,62,.12); }
+.seat.win { box-shadow: inset 0 0 0 2px var(--good); background: rgba(127,224,160,.12); }
+.seat .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat .pt { font-family: var(--display); font-size: 20px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.seat .info { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.seat .emo { font-size: 20px; margin-left: 4px; }
+.fame { white-space: nowrap; }
+.panel { background: var(--panel); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.panel h2 { font-family: var(--display); font-size: 20px; margin: 0; }
+.panel p { margin: 0; color: var(--muted); line-height: 1.5; }
+.panel p b { color: var(--fg); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+button.btn { font: 700 15px var(--body); color: var(--ink); background: var(--accent); border: 0; border-radius: 999px; padding: 11px 22px; cursor: pointer; }
+button.sec { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px rgba(247,235,224,.35); }
+button:disabled.btn { opacity: .4; cursor: not-allowed; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--good); outline-offset: 2px; }
+.wa { background: #25d366 !important; color: #0b1a10 !important; }
+.link { font-size: 13px; overflow-wrap: anywhere; background: rgba(247,235,224,.06); border-radius: 8px; padding: 8px 10px; user-select: all; -webkit-user-select: all; }
+input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var(--fg); border: 1px solid rgba(247,235,224,.25); border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0; }
+.code { font-family: var(--display); font-size: 22px; color: var(--accent); letter-spacing: .12em; }
+.sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sig { border: 0; border-radius: 12px; padding: 12px 8px; background: rgba(247,235,224,.08); color: var(--fg); font: 700 14px var(--body); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.sig .e { font-size: 28px; }
+.sig.sel { box-shadow: inset 0 0 0 2px var(--good); background: rgba(127,224,160,.14); }
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.big { border: 0; border-radius: 16px; padding: 18px 8px; font: 800 20px var(--display); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.big .e { font-size: 40px; }
+.big small { font: 600 12.5px var(--body); opacity: .8; }
+.big.c { background: #2f6b47; color: #eafff1; }
+.big.t { background: #8c1a26; color: #fff0f0; }
+.note { font-size: 34px; text-align: center; padding: 10px; border-radius: 12px; background: rgba(247,235,224,.06); }
+.note small { display: block; font-size: 14px; color: var(--muted); margin-top: 4px; }
+.pairs { display: flex; flex-direction: column; gap: 6px; }
+.pair { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(247,235,224,.05); font-size: 14px; }
+.pair.mine { box-shadow: inset 0 0 0 2px var(--accent); }
+.pair .l { text-align: right; } .pair .m { font-size: 20px; white-space: nowrap; }
+.pair .g { color: var(--good); font-weight: 700; } .pair .z { color: var(--muted); font-weight: 700; }
+.emos { display: flex; gap: 6px; flex-wrap: wrap; }
+.emos button { font-size: 24px; background: rgba(247,235,224,.08); border: 0; border-radius: 10px; padding: 6px 10px; cursor: pointer; }
+.rank { display: flex; flex-direction: column; gap: 6px; }
+.rank div { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(247,235,224,.05); }
+.rank div:first-child { box-shadow: inset 0 0 0 2px var(--good); }
+.rank b { font-family: var(--display); color: var(--accent); font-size: 18px; }
+.pts { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 13.5px; color: var(--muted); }
+.pts span:nth-child(odd) { white-space: nowrap; }
+.rules { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.rules summary { cursor: pointer; font-weight: 700; color: var(--fg); }
+/* icona di ogni giocatore: un disegno in un cerchio colorato */
+.av { display: inline-flex; align-items: center; justify-content: center; width: 1.7em; height: 1.7em; border-radius: 50%; font-size: 1em; line-height: 1; flex: none; vertical-align: middle; margin-right: .35em; box-shadow: inset 0 0 0 2px rgba(247,235,224,.25); }
+.av.big { width: 64px; height: 64px; font-size: 36px; margin: 0; }
+.avs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.avb { aspect-ratio: 1; border: 0; border-radius: 50%; font-size: clamp(18px, 5vw, 24px); cursor: pointer; padding: 0; box-shadow: inset 0 0 0 2px rgba(247,235,224,.2); }
+.avb.on { box-shadow: 0 0 0 3px var(--accent); transform: scale(1.08); }
+@media (prefers-reduced-motion: reduce) { .avb.on { transform: none; } }
+@media (max-width: 360px) { .seats { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .status.hurry .timer { animation: none; } }
+.secret { text-align: center; padding: 10px; border-radius: 14px; background: rgba(26,10,12,.55); }
+.secret small { display: block; color: var(--muted); font-size: 13px; }
+.secret b { display: block; font: 800 48px/1.1 var(--display); color: var(--accent); }
+.secret b.bad { font-size: 28px; color: var(--bad); padding: 6px 0; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+.clues { display: flex; flex-direction: column; gap: 6px; }
+.clue { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(26,10,12,.45); font-size: 14px; }
+.clue span + span { font-weight: 700; font-size: 13px; } .clue .wait { color: var(--muted); font-weight: 600; } .clue .lie { color: var(--bad); }
+.cl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.clb { font: 700 13.5px var(--body); border: 0; border-radius: 10px; padding: 8px 6px; min-height: 44px; background: rgba(247,235,224,.1); color: var(--fg); cursor: pointer; }
+.clb:disabled { opacity: .3; cursor: default; }
+.vote { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.vb { font: 700 15px var(--body); border: 0; border-radius: 12px; padding: 12px 8px; background: rgba(247,235,224,.1); color: var(--fg); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.vb small { font-weight: 600; font-size: 12px; color: var(--muted); }
+.nums { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.nb { font: 800 17px var(--display); border: 0; border-radius: 10px; padding: 10px 0; background: rgba(247,235,224,.06); color: var(--muted); cursor: pointer; }
+.nb.ok { background: var(--accent); color: var(--ink); }
+.votes { font-size: 13.5px; }
+</style>
+<body>
+<div class="wrap">
+  <h1><a href="index.html" aria-label="Torna ai giochi">←</a> Il <span>Traditore</span></h1>
+  <div class="table">
+    <div class="status" id="status"><span class="msg" id="msg">Gioco online</span><span class="rnd" id="rnd"></span><span class="timer" id="timer"></span><div class="tbar" id="tbar" hidden><i id="tfill"></i></div></div>
+    <div class="secret" id="secret" hidden></div>
+    <div class="clues" id="clues" hidden></div>
+    <div class="seats" id="seats"></div>
+  </div>
+  <div class="panel" id="panel"></div>
+  <details class="rules">
+    <summary>Regole</summary>
+    <p>Si gioca in 4–8, ognuno dal suo telefono, senza parlare. La partita dura 5 turni.</p>
+    <p>A ogni turno tutti ricevono lo stesso numero segreto da 1 a 30, tranne uno: il traditore, che sa di esserlo ma non conosce il numero.</p>
+    <p>Tutti scelgono insieme e in segreto un indizio sul numero (per esempio "È pari" o "È più di 15"), poi gli indizi si girano tutti nello stesso momento. Chi conosce il numero può dare solo indizi veri. Il traditore tira a indovinare: un indizio sicuro rischia poco ma può sembrare sospetto.</p>
+    <p>Poi tutti votano chi è il traditore. Se il più votato è lui, ha un'ultima possibilità: se indovina il numero, si salva.</p>
+    <p>Se c'è un pari tra i più votati e il traditore è uno di loro, è preso lo stesso.</p>
+    <p>Punti: chi vota il traditore prende 2 punti, e il primo a votarlo 3. Il traditore prende 1 punto per ogni voto sbagliato degli altri, più 2 se non viene preso, oppure più 3 se viene preso ma indovina il numero.</p>
+  </details>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(() => {
+  const ROUNDS = 5, PREFIX = 'traditore-v1-', MIN_PLAYERS = 4, MAX_PLAYERS = 8, TOP = 30;
+  const SECS = { clue: 25, vote: 20, guess: 20, result: 12 };
+  const isPrime = n => n > 1 && [...Array(n).keys()].slice(2).every(d => n % d);
+  // indizi: a coppie (vero/falso); ogni coppia si usa una volta per turno
+  const CLUES = [
+    ['pari', 'È pari', n => n % 2 === 0], ['dispari', 'È dispari', n => n % 2 === 1],
+    ['g10', 'È più di 10', n => n > 10], ['l10', 'È 10 o meno', n => n <= 10],
+    ['alto', 'È più di 15', n => n > 15], ['basso', 'È 15 o meno', n => n <= 15],
+    ['g20', 'È più di 20', n => n > 20], ['l20', 'È 20 o meno', n => n <= 20],
+    ['m3', 'È multiplo di 3', n => n % 3 === 0], ['nm3', 'Non è multiplo di 3', n => n % 3 !== 0],
+    ['m4', 'È multiplo di 4', n => n % 4 === 0], ['nm4', 'Non è multiplo di 4', n => n % 4 !== 0],
+    ['m5', 'È multiplo di 5', n => n % 5 === 0], ['nm5', 'Non è multiplo di 5', n => n % 5 !== 0],
+    ['primo', 'È un numero primo', isPrime], ['nprimo', 'Non è primo', n => !isPrime(n)],
+    ['c1', 'Ha la cifra 1', n => String(n).includes('1')], ['nc1', 'Non ha la cifra 1', n => !String(n).includes('1')],
+    ['c2', 'Ha la cifra 2', n => String(n).includes('2')], ['nc2', 'Non ha la cifra 2', n => !String(n).includes('2')],
+    ['fb', 'Finisce con 0, 1, 2 o 3', n => n % 10 <= 3], ['fa', 'Finisce con 4–9', n => n % 10 >= 4]
+  ];
+  const CL = Object.fromEntries(CLUES.map(([k, t, f], i) => [k, { t, f, pair: i >> 1 }]));
+  const $ = id => document.getElementById(id);
+  const panel = $('panel'), msg = $('msg'), rnd = $('rnd'), seatsEl = $('seats'), secretEl = $('secret'), cluesEl = $('clues');
+  const statusEl = $('status'), timerEl = $('timer'), tbar = $('tbar'), tfill = $('tfill');
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const code4 = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
+  const nick = () => { try { return localStorage.getItem('pm-nick') || ''; } catch (e) { return ''; } };
+  const saveNick = n => { try { localStorage.setItem('pm-nick', n); } catch (e) {} };
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const pick = a => a[Math.floor(Math.random() * a.length)];
+  const NUMS = Array.from({ length: TOP }, (_, i) => i + 1);
+  const CPU_NAMES = ['Rosso', 'Lilla', 'Zolfo', 'Brace', 'Corno', 'Fumo', 'Pece'];
+
+  // ======== icona del giocatore (scelta insieme al nome) ========
+  const AVATARS = ['😈', '👹', '👻', '💀', '🤡', '🦊', '🐺', '🦉', '🐍', '🦇', '🐸', '🐙', '🦂', '🐗', '🐱', '🦁'];
+  const AV_BG = ['#8c1a26', '#6b3fa0', '#2f6b8f', '#3d4a5c', '#a8452c', '#c06a1f', '#4b5563', '#7a5a2a', '#2f6b47', '#4a2b5e', '#3f7a2a', '#8a3a6a', '#8f5a1f', '#6b4a3a', '#5a5a7a', '#a87a1f'];
+  const avOk = a => AVATARS.includes(a) ? a : null;
+  let myAv = (() => { try { return avOk(localStorage.getItem('pm-avatar')); } catch (e) { return null; } })() || AVATARS[5 + Math.floor(Math.random() * 11)];
+  try { localStorage.setItem('pm-avatar', myAv); } catch (e) {} // l'icona a caso resta la stessa anche dopo una ricarica
+  const avHtml = (a, cls) => avOk(a) ? `<span class="av${cls ? ' ' + cls : ''}" style="background:${AV_BG[AVATARS.indexOf(a)]}" aria-hidden="true">${a}</span>` : '';
+  const avPicker = () => `<p>Scegli la tua icona:</p><div class="avs">${AVATARS.map((a, i) => `<button type="button" class="avb${a === myAv ? ' on' : ''}" data-a="${a}" style="background:${AV_BG[i]}" aria-label="Icona ${a}" aria-pressed="${a === myAv}">${a}</button>`).join('')}</div>`;
+  function bindAvPicker() {
+    document.querySelectorAll('.avb').forEach(b => b.onclick = () => {
+      myAv = b.dataset.a;
+      try { localStorage.setItem('pm-avatar', myAv); } catch (e) {}
+      document.querySelectorAll('.avb').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    });
+  }
+
+
+  let peer = null, isHost = false, hostConn = null, myId = null, pub = null, practice = false;
+
+  // ======== regole (usate solo da chi tiene il tavolo) ========
+  // stage: lobby → clue (uno alla volta) → vote → guess (solo se il traditore è scoperto) → result → … → end
+  const fresh = () => ({ code: '', stage: 'lobby', round: 0, players: {}, order: [], inGame: [], conns: {}, cpuN: 0,
+    secret: 0, traitor: null, voteT: {}, turnOrder: [], turn: 0, clues: {}, opts: {}, votes: {}, guess: null, result: null, traitors: {}, deadline: 0, timer: null, cpuT: null });
+  const H = fresh();
+  // indizi già girati, di tutti tranne uno
+  const shown = (but) => Object.entries(H.clues).filter(([id]) => id !== but).flatMap(([, a]) => a.slice(0, H.turn));
+  const fits = clues => NUMS.filter(n => clues.every(k => CL[k].f(n)));
+
+  function setStage(st) {
+    H.stage = st; clearTimeout(H.timer); clearTimeout(H.cpuT);
+    const s = SECS[st];
+    if (s) { H.deadline = Date.now() + s * 1000; const key = st + H.round + '-' + H.turn; H.timer = setTimeout(() => onTimeout(key), s * 1000 + 50); }
+    else H.deadline = 0;
+    scheduleCpu();
+  }
+  const stageKey = () => H.stage + H.round + '-' + H.turn;
+
+  function onTimeout(key) {
+    if (stageKey() !== key) return;
+    const st = H.stage;
+    if (st === 'clue') H.inGame.forEach(autoClue);
+    if (st === 'vote') H.inGame.forEach(id => { if (!(id in H.votes)) H.votes[id] = null; });
+    if (st === 'guess' && H.guess == null) H.guess = 0;
+    if (st === 'result') { if (H.round >= ROUNDS) setStage('end'); else newRound(); broadcast(); return; }
+    advance(); broadcast();
+  }
+
+  // indizio scelto dal computer (o a caso quando finisce il tempo), tra i 4 proposti
+  function cpuClue(id) {
+    const opts = H.opts[id];
+    if (id !== H.traitor) return pick(opts.filter(k => CL[k].f(H.secret)));
+    // il traditore sceglie l'indizio più probabile tra i numeri che vanno d'accordo con gli indizi già girati
+    const cand = fits(shown(id));
+    return pick(opts.slice().sort((a, b) => cand.filter(CL[b].f).length - cand.filter(CL[a].f).length).slice(0, 5));
+  }
+  function autoClue(id) { const a = H.clues[id] || (H.clues[id] = []); if (a.length <= H.turn) a[H.turn] = cpuClue(id); }
+  const doneClue = id => (H.clues[id] || []).length > H.turn;
+
+  function cpuVote(id) {
+    const others = H.inGame.filter(x => x !== id);
+    if (id === H.traitor) return pick(others);
+    const liars = others.filter(x => (H.clues[x] || []).some(k => !CL[k].f(H.secret)));
+    if (liars.length) return pick(liars);
+    // nessuna bugia: si tira a indovinare
+    return pick(others);
+  }
+
+  // il computer risponde dopo un attimo, così si vede il turno passare
+  function scheduleCpu() {
+    const st = H.stage;
+    if (st === 'clue') {
+      const key = stageKey();
+      H.inGame.forEach(id => { if (H.players[id].cpu) setTimeout(() => { if (stageKey() === key && !doneClue(id)) hostHandle(id, { type: 'clue', round: H.round, giro: H.turn, clue: cpuClue(id) }); }, 1500 + Math.random() * 6000); });
+    } else if (st === 'vote') {
+      H.inGame.forEach(id => { if (H.players[id].cpu && !(id in H.votes)) { H.votes[id] = cpuVote(id); H.voteT[id] = Date.now() + 2000 + Math.random() * 14000; } });
+    } else if (st === 'guess' && H.players[H.traitor].cpu) {
+      const key = stageKey();
+      H.cpuT = setTimeout(() => { if (stageKey() === key) hostHandle(H.traitor, { type: 'guess', round: H.round, n: pick(fits(shown(H.traitor))) || 1 }); }, 2500);
+    }
+  }
+
+  function advance() {
+    if (H.stage === 'clue') {
+      if (!H.inGame.every(doneClue)) return;
+      H.turn++;
+      if (H.turn >= 1) setStage('vote'); else { dealOpts(); setStage('clue'); return; }
+    }
+    if (H.stage === 'vote' && H.inGame.every(id => id in H.votes)) {
+      const count = {};
+      Object.values(H.votes).forEach(v => { if (v) count[v] = (count[v] || 0) + 1; });
+      const max = Math.max(0, ...Object.values(count)), tops = Object.keys(count).filter(id => count[id] === max);
+      // a pari voti, se il traditore è tra i più votati è preso lo stesso
+      const accused = max > 0 ? (tops.includes(H.traitor) ? H.traitor : tops.length === 1 ? tops[0] : null) : null;
+      H.accused = accused; H.count = count;
+      if (accused === H.traitor) { setStage('guess'); return; }
+      finish();
+    }
+    if (H.stage === 'guess' && H.guess != null) finish();
+  }
+
+  function finish() {
+    const caught = H.accused === H.traitor, saved = caught && H.guess === H.secret, pts = {};
+    // chi vota giusto prende 2 punti, il più veloce 3; il traditore 1 per ogni voto sbagliato, più 2 se scappa o 3 se indovina
+    const right = H.inGame.filter(id => id !== H.traitor && H.votes[id] === H.traitor).sort((a, b) => H.voteT[a] - H.voteT[b]);
+    right.forEach((id, i) => { pts[id] = i === 0 ? 3 : 2; });
+    const wrong = H.inGame.filter(id => id !== H.traitor && H.votes[id] !== H.traitor).length;
+    pts[H.traitor] = wrong + (!caught ? 2 : saved ? 3 : 0);
+    H.inGame.forEach(id => { if (!(id in pts)) pts[id] = 0; });
+    H.result_first = right[0] || null;
+    Object.entries(pts).forEach(([id, v]) => { H.players[id].score += v; });
+    H.result = { traitor: H.traitor, secret: H.secret, accused: H.accused, caught, saved, guess: H.guess, first: H.result_first, votes: { ...H.votes }, count: H.count, pts, clues: { ...H.clues } };
+    setStage('result');
+  }
+
+  function newRound() {
+    H.round++; H.clues = {}; H.votes = {}; H.voteT = {}; H.guess = null; H.result = null; H.accused = null; H.count = {};
+    H.secret = pick(NUMS);
+    // il traditore cambia ogni turno: tocca a chi lo è stato meno
+    const least = Math.min(...H.inGame.map(id => H.traitors[id] || 0));
+    H.traitor = pick(H.inGame.filter(id => (H.traitors[id] || 0) === least));
+    H.traitors[H.traitor] = (H.traitors[H.traitor] || 0) + 1;
+    H.turnOrder = shuffle(H.inGame); H.turn = 0; dealOpts();
+    setStage('clue');
+  }
+
+  // tutti gli indizi sono disponibili a tutti
+  function dealOpts() { H.inGame.forEach(id => { H.opts[id] = CLUES.map(([k]) => k); }); }
+
+  function newPlayer(name, extra) { return { name: String(name || 'Giocatore').slice(0, 16), score: 0, online: true, ...extra }; }
+  function addCpu() {
+    const n = H.cpuN++;
+    H.players['cpu' + H.cpuN] = newPlayer(CPU_NAMES[n % CPU_NAMES.length], { cpu: true, av: AVATARS[n % 5] });
+    H.order.push('cpu' + H.cpuN);
+  }
+
+  function hostHandle(from, m, conn) {
+    const inG = H.inGame.includes(from);
+    if (m.type === 'join') {
+      if (conn) H.conns[from] = conn;
+      const prev = H.players[from];
+      H.players[from] = prev ? { ...prev, online: true, av: avOk(m.av) || prev.av } : newPlayer(m.name, { av: avOk(m.av) });
+      if (!prev) H.order.push(from);
+    } else if (m.type === 'cpu' && from === 'host' && H.stage === 'lobby' && H.order.length < MAX_PLAYERS) {
+      addCpu();
+    } else if (m.type === 'start' && from === 'host' && (H.stage === 'lobby' || H.stage === 'end')) {
+      H.order = H.order.filter(id => H.players[id].online);
+      if (H.order.length < MIN_PLAYERS) return;
+      H.inGame = H.order.slice(0, MAX_PLAYERS);
+      H.inGame.forEach(id => { H.players[id].score = 0; });
+      H.traitors = {}; H.round = 0; newRound();
+    } else if (m.type === 'clue' && inG && H.stage === 'clue' && m.round === H.round && m.giro === H.turn && !doneClue(from)) {
+      const c = CL[m.clue];
+      if (!c || !H.opts[from].includes(m.clue)) return;
+      if (from !== H.traitor && !c.f(H.secret)) return; // chi conosce il numero dice solo il vero
+      (H.clues[from] || (H.clues[from] = []))[H.turn] = m.clue;
+    } else if (m.type === 'vote' && inG && H.stage === 'vote' && m.round === H.round && !(from in H.votes)) {
+      if (m.vote === from || !H.inGame.includes(m.vote)) return;
+      H.votes[from] = m.vote; H.voteT[from] = Date.now();
+    } else if (m.type === 'guess' && from === H.traitor && H.stage === 'guess' && m.round === H.round && H.guess == null) {
+      const n = Number(m.n); if (!NUMS.includes(n)) return;
+      H.guess = n;
+    } else if (m.type === 'next' && from === 'host' && H.stage === 'result') {
+      if (H.round >= ROUNDS) setStage('end'); else newRound();
+    } else return;
+    advance();
+    broadcast();
+  }
+
+  // il numero segreto lo ricevono tutti tranne il traditore; chi è il traditore lo sa solo lui, fino alla fine del turno
+  function stateFor(id) {
+    const st = H.stage, open = st === 'result' || st === 'end', playing = st !== 'lobby' && H.inGame.includes(id);
+    return {
+      code: H.code, stage: st, round: H.round, order: H.order, inGame: H.inGame, practice,
+      left: H.deadline ? Math.max(0, H.deadline - Date.now()) : null, total: (SECS[st] || 0) * 1000,
+      players: Object.fromEntries(Object.entries(H.players).map(([pid, p]) => [pid, { name: p.name, av: p.av, score: p.score, online: p.online, cpu: !!p.cpu, voted: pid in H.votes }])),
+      iAmTraitor: playing && id === H.traitor, secret: playing && id !== H.traitor ? H.secret : null,
+      turnOrder: H.turnOrder, turn: H.turn, opts: H.opts[id] || [], done: Object.fromEntries(H.inGame.map(x => [x, doneClue(x)])),
+      clues: Object.fromEntries(Object.entries(H.clues).map(([x, a]) => [x, open || x === id ? a : a.slice(0, H.turn)])), accused: st === 'guess' ? H.accused : null,
+      myVote: H.votes[id], result: open ? H.result : null
+    };
+  }
+
+  function broadcast() {
+    Object.entries(H.conns).forEach(([id, c]) => { try { if (c.open) c.send({ type: 'state', state: stateFor(id) }); } catch (e) {} });
+    pub = stateFor('host'); pub.recv = Date.now(); render();
+  }
+  function act(m) { if (isHost) hostHandle('host', m); else if (hostConn && hostConn.open) hostConn.send(m); }
+
+  // ======== timer ben visibile ========
+  setInterval(drawTimer, 250);
+  function drawTimer() {
+    if (!pub || pub.left == null || !pub.total) { timerEl.textContent = ''; tbar.hidden = true; statusEl.classList.remove('live', 'hurry'); return; }
+    const ms = pub.left - (Date.now() - pub.recv), sec = Math.max(0, Math.ceil(ms / 1000));
+    timerEl.textContent = sec + 's'; tbar.hidden = false;
+    tfill.style.width = Math.max(0, Math.min(100, ms / pub.total * 100)) + '%';
+    statusEl.classList.add('live'); statusEl.classList.toggle('hurry', sec <= 5 && pub.stage !== 'result');
+  }
+
+  // ======== rete ========
+  const GAME = 'Il Traditore';
+  let inviteCode = (() => { const t = new URLSearchParams(location.search).get('t'); return t && /^[A-Za-z]{4}$/.test(t) ? t.toUpperCase() : null; })();
+  const inviteUrl = code => location.origin + location.pathname + '?t=' + code;
+  const readCode = v => { const m = String(v).match(/[?&]t=([A-Za-z]{4})/); return (m ? m[1] : String(v).trim()).toUpperCase(); };
+  function inviteHtml(code) {
+    return `<p><b>Invita gli amici:</b> manda il link, lo aprono, scrivono il nome e sono al tavolo.</p>
+      <div class="row"><button class="btn wa" id="wa">Invia su WhatsApp</button><button class="btn sec" id="share">${navigator.share ? 'Condividi…' : 'Copia il link'}</button></div>
+      <p class="link" id="invlink">${esc(inviteUrl(code))}</p>`;
+  }
+  function bindInvite(code) {
+    const url = inviteUrl(code), text = `Vieni a giocare a ${GAME} con me! Apri il link e scrivi il tuo nome:`;
+    $('wa').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), '_blank', 'noopener'); };
+    $('share').onclick = async () => {
+      if (navigator.share) { try { await navigator.share({ title: GAME, text, url }); } catch (e) {} return; }
+      try { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copiato!'; }
+      catch (e) { const r = document.createRange(); r.selectNodeContents($('invlink')); getSelection().removeAllRanges(); getSelection().addRange(r); }
+    };
+  }
+  function invited() {
+    msg.textContent = 'Sei invitato';
+    panel.innerHTML = `<h2>Ti hanno invitato al tavolo</h2>
+      <p>Tavolo <b class="code">${inviteCode}</b>. Scrivi il tuo nome e tocca Entra.</p>
+      <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" autocomplete="nickname" value="${esc(nick())}">
+      ${avPicker()}
+      <div class="row"><button class="btn" id="go">Entra al tavolo</button></div>
+      <div class="row"><button class="btn sec" id="mine">No, crea un tavolo mio</button></div>`;
+    const go = () => { const n = $('nick').value.trim(); if (!n) return $('nick').focus(); saveNick(n); joinTable(inviteCode, n); };
+    bindAvPicker();
+    $('go').onclick = go;
+    $('nick').onkeydown = e => { if (e.key === 'Enter') go(); };
+    $('mine').onclick = () => { inviteCode = null; try { history.replaceState(null, '', location.pathname); } catch (e) {} lobby(); };
+    if (!nick()) $('nick').focus();
+  }
+  function lobby() {
+    msg.textContent = 'Gioco online'; rnd.textContent = ''; seatsEl.innerHTML = ''; drawTimer();
+    if (inviteCode && typeof Peer !== 'undefined') return invited();
+    const online = typeof Peer !== 'undefined';
+    panel.innerHTML = `<h2>Siediti al tavolo</h2>
+      <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">
+      ${avPicker()}
+      ${online ? `<div class="row"><button class="btn" id="host">Crea un tavolo</button></div>
+      <p>Hai ricevuto un link? Aprilo e basta. Hai solo il codice di 4 lettere? Scrivilo qui:</p>
+      <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="btn sec" id="join">Entra</button></div>`
+      : '<p>Il gioco online qui non si carica. Puoi provare da solo contro i diavoletti.</p>'}
+      <div class="row"><button class="btn ${online ? 'sec' : ''}" id="prova">Prova contro i diavoletti</button></div>`;
+    bindAvPicker();
+    const name = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); return n; };
+    if (online) {
+      $('host').onclick = () => createTable(name());
+      $('join').onclick = () => { const c = readCode($('code').value); if (c.length !== 4) return $('code').focus(); joinTable(c, name()); };
+    }
+    $('prova').onclick = () => practiceTable(name());
+  }
+
+  function netError(text) {
+    panel.innerHTML = `<p>${text}</p><div class="row"><button class="btn" id="back">Indietro</button></div>`;
+    $('back').onclick = () => { leave(); lobby(); };
+  }
+
+  function setupHost(name, code) {
+    myId = 'host'; H.code = code;
+    H.players = { host: newPlayer(name, { av: myAv }) }; H.order = ['host'];
+  }
+
+  // prova da soli: il tavolo resta su questo telefono, gli altri sono diavoletti
+  function practiceTable(name) {
+    isHost = true; practice = true; setupHost(name, 'PROVA');
+    while (H.order.length < 5) addCpu();
+    broadcast();
+  }
+
+  function createTable(name, tries = 0) {
+    isHost = true; practice = false; panel.innerHTML = '<p>Creo il tavolo…</p>';
+    const code = code4();
+    peer = new Peer(PREFIX + code);
+    peer.on('open', () => {
+      setupHost(name, code);
+      peer.on('connection', conn => {
+        conn.on('data', m => hostHandle(conn.peer, m, conn));
+        conn.on('close', () => { if (H.players[conn.peer]) H.players[conn.peer].online = false; delete H.conns[conn.peer]; broadcast(); });
+      });
+      broadcast();
+    });
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id' && tries < 5) { peer.destroy(); return createTable(name, tries + 1); }
+      netError('Non riesco a creare il tavolo. Controlla la connessione e riprova.');
+    });
+  }
+
+  function joinTable(code, name) {
+    isHost = false; practice = false; panel.innerHTML = `<p>Mi collego al tavolo ${esc(code)}…</p>`;
+    const lost = `Non trovo il tavolo ${esc(code)}. Chi l'ha creato deve tenere la pagina aperta. Se il link o il codice è vecchio, chiedine uno nuovo.`;
+    peer = new Peer();
+    peer.on('open', id => {
+      myId = id;
+      hostConn = peer.connect(PREFIX + code, { reliable: true });
+      const t = setTimeout(() => netError(lost), 10000);
+      hostConn.on('open', () => { clearTimeout(t); hostConn.send({ type: 'join', name, av: myAv }); });
+      hostConn.on('data', m => { clearTimeout(t); if (m.type === 'state') { pub = m.state; pub.recv = Date.now(); render(); } });
+      hostConn.on('close', () => netError('Il tavolo è stato chiuso: chi l\'ha creato è uscito o ha perso la connessione.'));
+    });
+    peer.on('error', e => netError(e.type === 'peer-unavailable' ? lost : 'Problema di connessione. Riprova.'));
+  }
+
+  function leave() {
+    try { if (peer) peer.destroy(); } catch (e) {}
+    clearTimeout(H.timer); clearTimeout(H.cpuT);
+    peer = null; hostConn = null; pub = null; isHost = false; practice = false;
+    Object.assign(H, fresh());
+  }
+
+  // ======== disegno ========
+  const nameOf = id => (pub.players[id] ? pub.players[id].name : 'Giocatore') + (id === myId ? ' (tu)' : '');
+  const who = id => avHtml(pub.players[id] && pub.players[id].av) + esc(nameOf(id));
+
+  function top() {
+    const st = pub.stage, r = pub.result;
+    secretEl.hidden = cluesEl.hidden = st === 'lobby' || st === 'end';
+    if (st === 'lobby' || st === 'end') return;
+    if (r) secretEl.innerHTML = `<small>Il numero era</small><b>${r.secret}</b><small>Il traditore era ${who(r.traitor)}</small>`;
+    else if (pub.iAmTraitor) secretEl.innerHTML = `<small>Questo turno</small><b class="bad">🗡️ Sei il traditore</b><small>Non conosci il numero: non farti scoprire</small>`;
+    else if (pub.secret != null) secretEl.innerHTML = `<small>Numero segreto</small><b>${pub.secret}</b><small>Uno di voi non lo conosce</small>`;
+    else secretEl.innerHTML = '<small>Guardi la partita</small>';
+    const sec = r ? r.secret : pub.secret;
+    cluesEl.innerHTML = pub.turnOrder.map(id => {
+      const a = pub.clues[id] || [], cells = [0].map(g => {
+        const k = a[g];
+        if (k) { const lie = sec != null && !CL[k].f(sec); return `<span class="${lie ? 'lie' : ''}">${esc(CL[k].t)}${lie ? ' ✗' : ''}</span>`; }
+        if (pub.stage === 'clue' && g === pub.turn) return `<span class="wait">${pub.done[id] ? 'ha scelto ✓' : 'sta scegliendo…'}</span>`;
+        return '<span class="wait">…</span>';
+      });
+      return `<div class="clue"><span>${who(id)}</span>${cells.join('')}</div>`;
+    }).join('');
+  }
+
+  function seats() {
+    const st = pub.stage, ids = st === 'lobby' ? pub.order.filter(id => pub.players[id].online) : pub.inGame, r = pub.result;
+    if (st !== 'lobby' && st !== 'end') { seatsEl.innerHTML = ''; return; }
+    const best = st === 'end' ? Math.max(...ids.map(id => pub.players[id].score)) : null;
+    seatsEl.innerHTML = ids.map(id => {
+      const p = pub.players[id];
+      return `<div class="seat${id === myId ? ' me' : ''}${best != null && p.score === best ? ' win' : ''}"><span class="nm">${who(id)}</span><span class="pt">${st === 'lobby' ? '' : p.score}</span><span class="info">${st === 'lobby' ? (p.cpu ? 'Giocatore del computer' : 'Pronto') : ''}</span></div>`;
+    }).join('');
+  }
+
+  function scoreLine() { return `<p>Punti: ${pub.inGame.slice().sort((a, b) => pub.players[b].score - pub.players[a].score).map(id => `${who(id)} <b>${pub.players[id].score}</b>`).join(' · ')}</p>`; }
+
+  function render() {
+    if (!pub) return;
+    drawTimer();
+    const st = pub.stage, playing = pub.inGame.includes(myId);
+    rnd.textContent = st === 'lobby' ? '' : `Turno ${pub.round}/${ROUNDS}`;
+    top(); seats();
+    const exit = `<button class="btn sec" id="exit">${pub.practice ? 'Esci dalla prova' : isHost ? 'Chiudi il tavolo' : 'Esci dal tavolo'}</button>`;
+    const bindExit = () => { $('exit').onclick = () => { leave(); lobby(); }; };
+
+    if (st === 'lobby') {
+      msg.textContent = pub.practice ? 'Prova contro i diavoletti' : 'Si aspettano i giocatori';
+      const n = pub.order.filter(id => pub.players[id].online).length;
+      panel.innerHTML = `<h2>Al tavolo</h2>
+        ${pub.practice ? '<p>Giochi tu contro 4 diavoletti del computer.</p>'
+          : `<p>Codice del tavolo: <b class="code">${esc(pub.code)}</b></p>${isHost ? inviteHtml(pub.code) : ''}
+        <p>Servono almeno ${MIN_PLAYERS} giocatori: se siete in pochi, aggiungi un diavoletto del computer.</p>`}
+        <div class="row">${isHost ? `<button class="btn" id="start" ${n >= MIN_PLAYERS ? '' : 'disabled'}>Inizia la partita</button>${pub.practice ? '' : `<button class="btn sec" id="cpu" ${n < MAX_PLAYERS ? '' : 'disabled'}>Aggiungi un diavoletto</button>`}` : '<p>Aspetta che chi ha creato il tavolo inizi la partita.</p>'}${exit}</div>`;
+      if (isHost) { $('start').onclick = () => act({ type: 'start' }); if ($('cpu')) $('cpu').onclick = () => act({ type: 'cpu' }); if (!pub.practice) bindInvite(pub.code); }
+      bindExit(); return;
+    }
+    if (!playing) {
+      msg.textContent = 'Partita in corso';
+      panel.innerHTML = `<p>Questa partita è già iniziata. Entrerai nella prossima.</p><div class="row">${exit}</div>`;
+      bindExit(); return;
+    }
+    if (st === 'clue') {
+      if (pub.done[myId]) {
+        msg.textContent = 'Indizio scelto';
+        panel.innerHTML = `<p>Hai scelto. Quando tutti hanno scelto, gli indizi si girano insieme.</p>`;
+        return;
+      }
+      msg.textContent = 'Scegli un indizio';
+      panel.innerHTML = `<p>${pub.iAmTraitor ? 'Non conosci il numero: scegli un indizio che probabilmente è vero. Ma attento, quelli troppo vaghi danno nell\'occhio.' : `Scegli un indizio vero sul ${pub.secret}. Il traditore leggerà gli indizi: non aiutarlo troppo.`}</p>
+        <div class="cl-grid">${pub.opts.map(k => {
+          const off = !pub.iAmTraitor && !CL[k].f(pub.secret);
+          return `<button class="clb" data-k="${k}" ${off ? 'disabled' : ''}>${esc(CL[k].t)}</button>`;
+        }).join('')}</div>`;
+      panel.querySelectorAll('.clb').forEach(b => b.onclick = () => act({ type: 'clue', round: pub.round, giro: pub.turn, clue: b.dataset.k }));
+      return;
+    }
+    if (st === 'vote') {
+      if (pub.myVote !== undefined) {
+        msg.textContent = 'Voto dato';
+        panel.innerHTML = `<p>Hai votato ${pub.myVote ? who(pub.myVote) : 'nessuno'}. Si aspettano gli altri.</p>`;
+        return;
+      }
+      msg.textContent = 'Chi è il traditore?';
+      panel.innerHTML = `<p>${pub.iAmTraitor ? 'Vota anche tu, per confondere le acque.' : 'Tocca chi secondo te non conosce il numero.'} Chi vota giusto per primo prende un punto in più.</p>
+        <div class="vote">${pub.inGame.filter(id => id !== myId).map(id => `<button class="vb" data-v="${id}">${who(id)}<small>${(pub.clues[id] || []).map(k => esc(CL[k].t)).join(' · ')}</small></button>`).join('')}</div>`;
+      panel.querySelectorAll('.vb').forEach(b => b.onclick = () => act({ type: 'vote', round: pub.round, vote: b.dataset.v }));
+      return;
+    }
+    if (st === 'guess') {
+      if (!pub.iAmTraitor) {
+        msg.textContent = 'Il traditore è stato scoperto';
+        panel.innerHTML = `<h2>Avete scoperto ${who(pub.accused)}!</h2><p>Ora ha un'ultima possibilità: se indovina il numero, si salva.</p>`;
+        return;
+      }
+      msg.textContent = 'Ti hanno scoperto!';
+      const others = Object.entries(pub.clues).filter(([id]) => id !== myId).flatMap(([, a]) => a);
+      const ok = NUMS.filter(n => others.every(k => CL[k].f(n)));
+      panel.innerHTML = `<h2>Indovina il numero per salvarti</h2><p>Sono evidenziati i numeri che vanno d'accordo con gli indizi degli altri.</p>
+        <div class="nums">${NUMS.map(n => `<button class="nb${ok.includes(n) ? ' ok' : ''}" data-n="${n}">${n}</button>`).join('')}</div>`;
+      panel.querySelectorAll('.nb').forEach(b => b.onclick = () => act({ type: 'guess', round: pub.round, n: Number(b.dataset.n) }));
+      return;
+    }
+    const r = pub.result;
+    if (st === 'result') {
+      const head = !r.caught ? `${who(r.traitor)} la fa franca! +${r.pts[r.traitor]}` : r.saved ? `${who(r.traitor)} scoperto, ma indovina il ${r.secret}! +${r.pts[r.traitor]}` : `Preso! ${who(r.traitor)} era il traditore`;
+      const votes = pub.inGame.map(id => `${who(id)} → ${id === r.traitor ? '🗡️ traditore' : r.votes[id] ? who(r.votes[id]) : 'nessuno'} <b class="${r.pts[id] ? 'good' : ''}">+${r.pts[id]}</b>${id === r.first ? ' (il più veloce)' : ''}`).join('<br>');
+      msg.textContent = r.caught && !r.saved ? 'Traditore preso' : 'Il traditore vince';
+      panel.innerHTML = `<h2>${head}</h2>
+        ${r.caught ? (r.saved ? '' : `<p>Ha provato con il ${r.guess || '…'}, ma era il ${r.secret}.</p>`) : `<p>${r.accused ? `Il più votato era ${who(r.accused)}.` : 'Voti pari: nessuno è stato accusato.'}</p>`}
+        <p class="votes">${votes}</p>${scoreLine()}
+        <div class="row">${isHost ? `<button class="btn" id="next">${pub.round >= ROUNDS ? 'Classifica finale' : 'Turno successivo'}</button>` : '<p>Il turno successivo parte da solo.</p>'}${exit}</div>`;
+      if (isHost) $('next').onclick = () => act({ type: 'next' });
+      bindExit(); return;
+    }
+    const ranked = pub.inGame.slice().sort((a, b) => pub.players[b].score - pub.players[a].score);
+    const best = pub.players[ranked[0]].score;
+    const champs = ranked.filter(id => pub.players[id].score === best).map(who);
+    msg.textContent = 'Fine partita';
+    panel.innerHTML = `<h2>${champs.length > 1 ? 'Pareggio tra ' + champs.join(' e ') : 'Vince ' + champs[0]} con ${best} punti</h2>
+      <div class="row">${isHost ? '<button class="btn" id="again">Nuova partita</button>' : ''}${exit}</div>`;
+    if (isHost) $('again').onclick = () => act({ type: 'start' });
+    bindExit();
+  }
+
+  lobby();
+})();
+</script>
+</body>
+</html>
