@@ -118,6 +118,8 @@ input[type=text] {
 .code { font-family: var(--display); font-size: 22px; color: var(--accent); letter-spacing: .12em; }
 .wa { background: #25d366 !important; color: #0b1a10 !important; }
 .link { font-size: 13px; overflow-wrap: anywhere; background: rgba(247,235,224,.06); border-radius: 8px; padding: 8px 10px; user-select: all; -webkit-user-select: all; }
+.over { background: rgba(255,178,62,.14); box-shadow: inset 0 0 0 2px var(--accent); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.over h2 { color: var(--accent); }
 .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .res { display: grid; grid-template-columns: 1fr; gap: 6px; padding: 10px 12px; border-radius: 10px; background: rgba(247,235,224,.06); }
 .res.win { background: rgba(127,224,160,.14); box-shadow: inset 0 0 0 2px var(--good); }
@@ -156,7 +158,7 @@ input[type=text] {
 
   <details class="rules">
     <summary>Regole</summary>
-    <p>Si usa un mazzo di 52 carte francesi. Vengono scelte 16 carte a caso e mostrate per 20 secondi. Poi si girano e ognuna prende una lettera da A a P. Si scoprono 3 carte comuni. Ogni giocatore sceglie 2 carte coperte: insieme alle 3 comuni formano una mano da 5 carte. Vince il punto di poker più alto.</p>
+    <p>Si usa un mazzo di 52 carte francesi. Vengono scelte 16 carte a caso e mostrate per 20 secondi. Poi si girano e ognuna prende una lettera da A a P. Si scoprono 3 carte comuni. Ogni giocatore sceglie 2 carte coperte: insieme alle 3 comuni formano una mano da 5 carte. Ogni mano dà punti a tutti, secondo il punto fatto: carta alta 1, coppia 2, doppia coppia 3, tris 4, scala 5, colore 6, full 7, poker 8, scala colore 9. Vince la partita chi arriva per primo a 15 punti (se lo superano in più di uno nella stessa mano, vince chi ne ha di più).</p>
     <p>Ordine dei punti, dal più basso: carta alta, coppia, doppia coppia, tris, scala, colore, full, poker, scala colore. Le scelte dei giocatori restano segrete fino alla fine. Due giocatori possono scegliere la stessa carta coperta.</p>
   </details>
 </div>
@@ -168,6 +170,8 @@ input[type=text] {
   const RN = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
   const rn = r => RN[r] || String(r);
   const LETTERS = 'ABCDEFGHIJKLMNOP'.split('');
+  // punti di ogni mano: carta alta 1, coppia 2, doppia coppia 3 ... scala colore 9. Vince la partita chi arriva per primo a TARGET
+  const TARGET = 15;
   const HANDS = ['Carta alta', 'Coppia', 'Doppia coppia', 'Tris', 'Scala', 'Colore', 'Full', 'Poker', 'Scala colore', 'Cinque uguali'];
   const MEMO_SECONDS = 20;
   const PICK_SECONDS = 10;   // tempo per scegliere le 2 carte coperte, dopo i 20 secondi per memorizzare
@@ -393,7 +397,7 @@ input[type=text] {
 
   // ---------------- host ----------------
   function createTable(name) {
-    Object.assign(H, { code: code4(), players: { host: { name, wins: 0, online: true, lastSeen: Date.now() } }, round: 0, dealtAt: 0, sixteen: [], commons: [], inRound: [], picks: {}, revealed: false, conns: {} });
+    Object.assign(H, { code: code4(), players: { host: { name, pts: 0, online: true, lastSeen: Date.now() } }, round: 0, dealtAt: 0, sixteen: [], commons: [], inRound: [], picks: {}, revealed: false, conns: {} });
     openHost(0, false);
   }
   function resumeHost() {
@@ -477,7 +481,7 @@ input[type=text] {
       if (prevConn && prevConn !== conn) { prevConn._pid = null; try { prevConn.close(); } catch (e) {} }
       conn._pid = pid; H.conns[pid] = conn;
       const prev = H.players[pid];
-      H.players[pid] = { name, wins: prev ? prev.wins : 0, online: true, lastSeen: Date.now() };
+      H.players[pid] = { name, pts: prev ? prev.pts : 0, online: true, lastSeen: Date.now() };
     } else if (m.type === 'ping') {
       if (p0 && !p0.online) { p0.online = true; p0.offSince = 0; } else return; // nulla da annunciare
     } else if (m.type === 'leave') {
@@ -488,6 +492,7 @@ input[type=text] {
       // tutti possono dare una nuova mano a mano finita; chi ha creato il tavolo anche durante una mano bloccata
       const free = !H.round || H.revealed;
       if (!(from === 'host' || (free && m.round === H.round))) return;
+      if (H.over) { Object.values(H.players).forEach(p => { p.pts = 0; }); H.cpuPts = 0; H.over = null; }
       const deck = buildDeck();
       H.round++; H.dealtAt = Date.now(); H.sixteen = deck.slice(0, 16); H.commons = deck.slice(16, 19);
       H.inRound = Object.keys(H.players).filter(id => H.players[id].online);
@@ -495,9 +500,9 @@ input[type=text] {
       if (H.inRound.includes(CPU)) H.picks[CPU] = cpuPick();
     } else if (m.type === 'cpu') {
       if (from !== 'host') return;
-      if (m.on && !H.players[CPU]) H.players[CPU] = { name: 'Diavolo (computer)', wins: H.cpuWins || 0, online: true };
+      if (m.on && !H.players[CPU]) H.players[CPU] = { name: 'Diavolo (computer)', pts: H.cpuPts || 0, online: true };
       else if (!m.on && H.players[CPU]) {
-        H.cpuWins = H.players[CPU].wins; delete H.players[CPU];
+        H.cpuPts = H.players[CPU].pts; delete H.players[CPU];
         if (!H.revealed) { H.inRound = H.inRound.filter(id => id !== CPU); delete H.picks[CPU]; }
       } else return;
     } else if (m.type === 'pick') {
@@ -519,7 +524,10 @@ input[type=text] {
     if (!H.inRound.length) return;
     const res = H.inRound.map(id => ({ id, ev: evaluate([...H.commons, ...H.picks[id].map(i => H.sixteen[i])]) }));
     let best = res[0]; res.forEach(r => { if (cmp(r.ev.score, best.ev.score) > 0) best = r; });
-    res.filter(r => cmp(r.ev.score, best.ev.score) === 0).forEach(r => { if (H.players[r.id]) H.players[r.id].wins++; });
+    res.forEach(r => { const p = H.players[r.id]; if (p) p.pts = (p.pts || 0) + r.ev.cat + 1; });
+    // partita finita: vince chi ha più punti tra chi ha raggiunto il traguardo
+    const top = Math.max(...Object.values(H.players).map(p => p.pts || 0));
+    if (top >= TARGET) H.over = Object.keys(H.players).filter(id => (H.players[id].pts || 0) === top);
   }
 
   // controlli periodici dell'host: chi non dà segni di vita viene segnato scollegato e, dopo un po', saltato
@@ -543,10 +551,10 @@ input[type=text] {
     const now = Date.now();
     H.lastCast = now;
     const base = {
-      code: H.code, round: H.round, sixteen: H.sixteen, commons: H.commons, inRound: H.inRound,
+      code: H.code, round: H.round, over: H.over || null, sixteen: H.sixteen, commons: H.commons, inRound: H.inRound,
       memoLeft: H.round ? Math.max(0, H.dealtAt + MEMO_SECONDS * 1000 - now) : 0,
       pickLeft: H.round ? Math.max(0, H.dealtAt + (MEMO_SECONDS + PICK_SECONDS) * 1000 - now) : 0,
-      players: Object.fromEntries(Object.entries(H.players).map(([id, p]) => [id, { name: p.name, wins: p.wins, online: p.online, ready: !!H.picks[id] }])),
+      players: Object.fromEntries(Object.entries(H.players).map(([id, p]) => [id, { name: p.name, pts: p.pts, online: p.online, ready: !!H.picks[id] }])),
       // le scelte partono verso i telefoni solo quando tutti hanno scelto
       reveal: H.revealed ? H.picks : null
     };
@@ -686,8 +694,8 @@ input[type=text] {
     if (!online || !pub) return;
     const ids = Object.keys(pub.players).filter(id => pub.players[id].online || id === myId);
     const away = Object.keys(pub.players).filter(id => !pub.players[id].online && id !== myId);
-    scoresEl.innerHTML = ids.map(id => `<span>${esc(nameOf(id))}${id === myId ? ' (tu)' : ''} <b>${pub.players[id].wins}</b></span>`).join('')
-      + away.map(id => `<span style="opacity:.55">${esc(nameOf(id))} (scollegato) <b>${pub.players[id].wins}</b></span>`).join('');
+    scoresEl.innerHTML = `<span>Punti (fino a ${TARGET}):</span>` + ids.map(id => `<span>${esc(nameOf(id))}${id === myId ? ' (tu)' : ''} <b>${pub.players[id].pts}</b></span>`).join('')
+      + away.map(id => `<span style="opacity:.55">${esc(nameOf(id))} (scollegato) <b>${pub.players[id].pts}</b></span>`).join('');
     const exitBtn = `<button class="sec" id="exit">${isHost ? 'Chiudi il tavolo' : 'Esci dal tavolo'}</button>`;
     const redealBtn = isHost ? '<button class="sec" id="redeal">Nuova mano</button>' : '';
     const bindExit = () => {
@@ -706,6 +714,7 @@ input[type=text] {
       panel.innerHTML = `<h2>Al tavolo</h2>${codeLine}
         ${inviteHtml(pub.code)}
         <p>Seduti: ${ids.map(id => esc(nameOf(id))).join(', ')}</p>
+        <p>Ogni mano dà punti a tutti: carta alta 1, coppia 2, doppia coppia 3, tris 4, scala 5, colore 6, full 7, poker 8, scala colore 9. Vince chi arriva per primo a ${TARGET} punti.</p>
         ${cpuBox}
         <div class="row"><button id="deal">Distribuisci le carte</button>${exitBtn}</div>`;
       $('deal').onclick = () => act({ type: 'deal', round: pub.round }); bindInvite(pub.code); bindExit(); bindCpu(); return;
@@ -776,16 +785,20 @@ input[type=text] {
     const winners = res.filter(r => cmp(r.ev.score, best.ev.score) === 0);
     const top = winners[0];
     renderCommons(top.pick.map((i, k) => ({ c: top.two[k], l: LETTERS[i] })));
-    msg.textContent = winners.length > 1 ? 'Pareggio!' : `Vince ${top.name}!`;
+    const over = pub.over && pub.over.filter(id => pub.players[id]);
+    const overNames = over && over.length ? over.map(id => esc(nameOf(id))).join(' e ') : '';
+    const overPts = over && over.length ? pub.players[over[0]].pts : 0;
+    msg.textContent = overNames ? `Partita finita!` : winners.length > 1 ? 'Pareggio!' : `Vince ${top.name}!`;
     res.sort((a, b) => cmp(b.ev.score, a.ev.score));
-    panel.innerHTML = `<h2>${winners.length > 1 ? 'Pareggio tra ' + winners.map(w => esc(w.name)).join(' e ') : 'Vince ' + esc(top.name)}</h2>
+    panel.innerHTML = `${overNames ? `<div class="over"><h2>Partita finita!</h2><p>${over.length > 1 ? 'Vincono' : 'Vince'} <b>${overNames}</b> con ${overPts} punti.</p></div>` : ''}
+      <h2>${winners.length > 1 ? 'Miglior punto: pari tra ' + winners.map(w => esc(w.name)).join(' e ') : 'Miglior punto: ' + esc(top.name)}</h2>
       <div class="results">${res.map(r => `
         <div class="res${winners.includes(r) ? ' win' : ''}">
-          <span class="nm">${esc(r.name)}${r.id === myId ? ' (tu)' : ''}</span><span class="hand">${r.ev.name}</span>
+          <span class="nm">${esc(r.name)}${r.id === myId ? ' (tu)' : ''}</span><span class="hand">${r.ev.name} +${r.ev.cat + 1}</span>
           <span class="cards">${r.pick.map((i, k) => `<span class="mini" aria-label="${LETTERS[i]}: ${label(r.two[k])}">${cardFace(r.two[k])}<span class="tag">${LETTERS[i]}</span></span>`).join('')}</span>
         </div>`).join('')}</div>
       ${cpuBox}
-      <div class="row"><button id="again">Nuova mano</button>${exitBtn}</div>`;
+      <div class="row"><button id="again">${overNames ? 'Nuova partita' : 'Nuova mano'}</button>${exitBtn}</div>`;
     $('again').onclick = () => act({ type: 'deal', round }); bindExit(); bindCpu();
   }
 
