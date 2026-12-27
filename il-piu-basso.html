@@ -57,6 +57,13 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
 .link { font-size: 13px; overflow-wrap: anywhere; background: rgba(247,235,224,.06); border-radius: 8px; padding: 8px 10px; user-select: all; -webkit-user-select: all; }
 .rules { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .rules summary { cursor: pointer; font-weight: 700; color: var(--fg); }
+/* icona di ogni giocatore: un disegno in un cerchio colorato */
+.av { display: inline-flex; align-items: center; justify-content: center; width: 1.7em; height: 1.7em; border-radius: 50%; font-size: 1em; line-height: 1; flex: none; vertical-align: middle; margin-right: .35em; box-shadow: inset 0 0 0 2px rgba(247,235,224,.25); }
+.av.big { width: 64px; height: 64px; font-size: 36px; margin: 0; }
+.avs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.avb { aspect-ratio: 1; border: 0; border-radius: 50%; font-size: clamp(18px, 5vw, 24px); cursor: pointer; padding: 0; box-shadow: inset 0 0 0 2px rgba(247,235,224,.2); }
+.avb.on { box-shadow: 0 0 0 3px var(--accent); transform: scale(1.08); }
+@media (prefers-reduced-motion: reduce) { .avb.on { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .card.sel { transform: none; } }
 </style>
 </head>
@@ -88,6 +95,22 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
   const saveNick = n => { try { localStorage.setItem('pm-nick', n); } catch (e) {} };
   const fullHand = () => [1, 2, 3, 4, 5, 6, 7, 8];
   const rand = a => a[Math.floor(Math.random() * a.length)];
+
+  // ======== icona del giocatore (scelta insieme al nome) ========
+  const AVATARS = ['😈', '👹', '👻', '💀', '🤡', '🦊', '🐺', '🦉', '🐍', '🦇', '🐸', '🐙', '🦂', '🐗', '🐱', '🦁'];
+  const AV_BG = ['#8c1a26', '#6b3fa0', '#2f6b8f', '#3d4a5c', '#a8452c', '#c06a1f', '#4b5563', '#7a5a2a', '#2f6b47', '#4a2b5e', '#3f7a2a', '#8a3a6a', '#8f5a1f', '#6b4a3a', '#5a5a7a', '#a87a1f'];
+  const avOk = a => AVATARS.includes(a) ? a : null;
+  let myAv = (() => { try { return avOk(localStorage.getItem('pm-avatar')); } catch (e) { return null; } })() || AVATARS[5 + Math.floor(Math.random() * 11)];
+  try { localStorage.setItem('pm-avatar', myAv); } catch (e) {} // l'icona a caso resta la stessa anche dopo una ricarica
+  const avHtml = (a, cls) => avOk(a) ? `<span class="av${cls ? ' ' + cls : ''}" style="background:${AV_BG[AVATARS.indexOf(a)]}" aria-hidden="true">${a}</span>` : '';
+  const avPicker = () => `<p>Scegli la tua icona:</p><div class="avs">${AVATARS.map((a, i) => `<button type="button" class="avb${a === myAv ? ' on' : ''}" data-a="${a}" style="background:${AV_BG[i]}" aria-label="Icona ${a}" aria-pressed="${a === myAv}">${a}</button>`).join('')}</div>`;
+  function bindAvPicker() {
+    document.querySelectorAll('.avb').forEach(b => b.onclick = () => {
+      myAv = b.dataset.a;
+      try { localStorage.setItem('pm-avatar', myAv); } catch (e) {}
+      document.querySelectorAll('.avb').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    });
+  }
 
   let peer = null, isHost = false, hostConn = null, myId = null, pub = null, sel = [];
 
@@ -134,11 +157,11 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     if (m.type === 'join') {
       if (conn) H.conns[from] = conn;
       const prev = H.players[from];
-      H.players[from] = prev ? { ...prev, online: true } : { name: String(m.name || 'Giocatore').slice(0, 16), score: 0, hand: fullHand(), online: true };
+      H.players[from] = prev ? { ...prev, online: true, av: avOk(m.av) || prev.av } : { name: String(m.name || 'Giocatore').slice(0, 16), av: avOk(m.av), score: 0, hand: fullHand(), online: true };
       if (!prev) H.order.push(from);
     } else if (m.type === 'cpu' && from === 'host' && H.stage === 'lobby' && H.order.length < 8) {
       const id = 'cpu' + (++H.cpuN);
-      H.players[id] = { name: 'Diavoletto ' + H.cpuN, cpu: true, score: 0, hand: fullHand(), online: true };
+      H.players[id] = { name: 'Diavoletto ' + H.cpuN, av: AVATARS[(H.cpuN - 1) % 5], cpu: true, score: 0, hand: fullHand(), online: true };
       H.order.push(id);
     } else if (m.type === 'start' && from === 'host' && (H.stage === 'lobby' || H.stage === 'end')) {
       H.order = H.order.filter(id => H.players[id].online);
@@ -172,7 +195,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     const s = {
       code: H.code, stage: st, round: H.round, order: H.order, inGame: H.inGame,
       players: Object.fromEntries(Object.entries(H.players).map(([id, p]) => [id, {
-        name: p.name, score: p.score, hand: p.hand, online: p.online, cpu: !!p.cpu,
+        name: p.name, av: p.av, score: p.score, hand: p.hand, online: p.online, cpu: !!p.cpu,
         doneShow: !!H.shown[id], donePlay: H.played[id] != null
       }])),
       // le carte mostrate arrivano a tutti solo quando tutti hanno scelto; le carte giocate solo alla fine del turno
@@ -212,9 +235,11 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     panel.innerHTML = `<h2>Ti hanno invitato al tavolo</h2>
       <p>Tavolo <b class="code">${inviteCode}</b>. Scrivi il tuo nome e tocca Entra.</p>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" autocomplete="nickname" value="${esc(nick())}">
+      ${avPicker()}
       <div class="row"><button class="btn" id="go">Entra al tavolo</button></div>
       <div class="row"><button class="btn sec" id="mine">No, crea un tavolo mio</button></div>`;
     const go = () => { const n = $('nick').value.trim(); if (!n) return $('nick').focus(); saveNick(n); joinTable(inviteCode, n); };
+    bindAvPicker();
     $('go').onclick = go;
     $('nick').onkeydown = e => { if (e.key === 'Enter') go(); };
     $('mine').onclick = () => { inviteCode = null; try { history.replaceState(null, '', location.pathname); } catch (e) {} lobby(); };
@@ -227,9 +252,11 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     }
     panel.innerHTML = `<h2>Siediti al tavolo</h2>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">
+      ${avPicker()}
       <div class="row"><button class="btn" id="host">Crea un tavolo</button></div>
       <p>Hai ricevuto un link? Aprilo e basta. Hai solo il codice di 4 lettere? Scrivilo qui:</p>
       <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="btn sec" id="join">Entra</button></div>`;
+    bindAvPicker();
     const name = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); return n; };
     $('host').onclick = () => createTable(name());
     $('join').onclick = () => { const c = readCode($('code').value); if (c.length !== 4) return $('code').focus(); joinTable(c, name()); };
@@ -246,7 +273,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     peer = new Peer(PREFIX + code);
     peer.on('open', () => {
       myId = 'host'; H.code = code;
-      H.players = { host: { name, score: 0, hand: fullHand(), online: true } }; H.order = ['host'];
+      H.players = { host: { name, av: myAv, score: 0, hand: fullHand(), online: true } }; H.order = ['host'];
       peer.on('connection', conn => {
         conn.on('data', m => hostHandle(conn.peer, m, conn));
         conn.on('close', () => { if (H.players[conn.peer]) H.players[conn.peer].online = false; delete H.conns[conn.peer]; broadcast(); });
@@ -267,7 +294,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       myId = id;
       hostConn = peer.connect(PREFIX + code, { reliable: true });
       const t = setTimeout(() => netError(lost), 10000);
-      hostConn.on('open', () => { clearTimeout(t); hostConn.send({ type: 'join', name }); });
+      hostConn.on('open', () => { clearTimeout(t); hostConn.send({ type: 'join', name, av: myAv }); });
       hostConn.on('data', m => { clearTimeout(t); if (m.type === 'state') { pub = m.state; render(); } });
       hostConn.on('close', () => netError('Il tavolo è stato chiuso: chi l\'ha creato è uscito o ha perso la connessione.'));
     });
@@ -281,6 +308,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
   }
 
   // ======== disegno ========
+  const who = id => avHtml(pub.players[id] && pub.players[id].av) + esc(nameOf(id));
   const nameOf = id => (pub.players[id] ? pub.players[id].name : 'Giocatore') + (id === myId ? ' (tu)' : '');
   let lastKey = '';
 
@@ -300,7 +328,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
         info = 'Mostrava ' + pub.shown[id].map(c => `<span class="mini${c === v ? (dupCount[v] > 1 ? ' play dup' : ' play') : ''}">${c}</span>`).join('') + ` · ha giocato <b>${v}</b>${dupCount[v] > 1 ? ' (doppio)' : ''}`;
       }
       if (pub.stage !== 'lobby') info += `<span style="flex-basis:100%"></span>In mano: ${[1,2,3,4,5,6,7,8].map(v => `<span class="mini${p.hand.includes(v) ? '' : ' used'}" style="width:20px;height:26px;font-size:12px">${v}</span>`).join('')}`;
-      return `<div class="seat${r && r.winner === id ? ' win' : ''}"><span class="nm">${esc(nameOf(id))}</span><span class="pt">${p.score}</span><span class="info">${info}</span></div>`;
+      return `<div class="seat${r && r.winner === id ? ' win' : ''}"><span class="nm">${who(id)}</span><span class="pt">${p.score}</span><span class="info">${info}</span></div>`;
     }).join('');
   }
 
@@ -314,7 +342,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     const exit = `<button class="btn sec" id="exit">${isHost ? 'Chiudi il tavolo' : 'Esci dal tavolo'}</button>`;
     const bindExit = () => { $('exit').onclick = () => { leave(); lobby(); }; };
     const codeLine = `<p>Codice del tavolo: <b class="code">${esc(pub.code)}</b></p>`;
-    const waiting = (flag) => pub.inGame.filter(id => !pub.players[id][flag]).map(id => esc(nameOf(id)));
+    const waiting = (flag) => pub.inGame.filter(id => !pub.players[id][flag]).map(id => who(id));
     const skipBtn = isHost ? '<button class="btn sec" id="skip">Gioca a caso per chi manca</button>' : '';
     const bindSkip = () => { if ($('skip')) $('skip').onclick = () => act({ type: 'skip' }); };
 
@@ -364,7 +392,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       return;
     }
     const r = pub.result;
-    const head = r.winner ? `${esc(nameOf(r.winner))} vince il turno con il ${r.value} e prende ${r.value} punt${r.value === 1 ? 'o' : 'i'}` : 'Tutti i numeri erano doppi: turno a vuoto';
+    const head = r.winner ? `${who(r.winner)} vince il turno con il ${r.value} e prende ${r.value} punt${r.value === 1 ? 'o' : 'i'}` : 'Tutti i numeri erano doppi: turno a vuoto';
     if (st === 'result') {
       msg.textContent = r.winner ? `Vince ${nameOf(r.winner)}` : 'Nessun vincitore';
       panel.innerHTML = `<h2>${head}</h2><div class="row">${isHost ? '<button class="btn" id="next">Turno successivo</button>' : '<p>Aspetta il turno successivo.</p>'}${exit}</div>`;
@@ -373,7 +401,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     }
     // fine partita
     const best = Math.max(...pub.inGame.map(id => pub.players[id].score));
-    const champs = pub.inGame.filter(id => pub.players[id].score === best).map(id => esc(nameOf(id)));
+    const champs = pub.inGame.filter(id => pub.players[id].score === best).map(id => who(id));
     msg.textContent = 'Fine partita';
     panel.innerHTML = `<p>${head}.</p><h2>${champs.length > 1 ? 'Pareggio tra ' + champs.join(' e ') : 'Vince la partita ' + champs[0]} con ${best} punti</h2>
       <div class="row">${isHost ? '<button class="btn" id="again">Nuova partita</button>' : ''}${exit}</div>`;

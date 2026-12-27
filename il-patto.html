@@ -84,6 +84,13 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
 .pts span:nth-child(odd) { white-space: nowrap; }
 .rules { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .rules summary { cursor: pointer; font-weight: 700; color: var(--fg); }
+/* icona di ogni giocatore: un disegno in un cerchio colorato */
+.av { display: inline-flex; align-items: center; justify-content: center; width: 1.7em; height: 1.7em; border-radius: 50%; font-size: 1em; line-height: 1; flex: none; vertical-align: middle; margin-right: .35em; box-shadow: inset 0 0 0 2px rgba(247,235,224,.25); }
+.av.big { width: 64px; height: 64px; font-size: 36px; margin: 0; }
+.avs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.avb { aspect-ratio: 1; border: 0; border-radius: 50%; font-size: clamp(18px, 5vw, 24px); cursor: pointer; padding: 0; box-shadow: inset 0 0 0 2px rgba(247,235,224,.2); }
+.avb.on { box-shadow: 0 0 0 3px var(--accent); transform: scale(1.08); }
+@media (prefers-reduced-motion: reduce) { .avb.on { transform: none; } }
 @media (max-width: 360px) { .seats { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .status.hurry .timer { animation: none; } }
 </style>
@@ -126,8 +133,24 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
   const nick = () => { try { return localStorage.getItem('pm-nick') || ''; } catch (e) { return ''; } };
   const saveNick = n => { try { localStorage.setItem('pm-nick', n); } catch (e) {} };
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-  const CPU_NAMES = ['Diavoletto Rosso', 'Diavoletta Lilla', 'Diavoletto Zolfo', 'Diavoletta Brace', 'Diavoletto Corno', 'Diavoletta Fumo', 'Diavoletto Pece'];
+  const CPU_NAMES = ['Rosso', 'Lilla', 'Zolfo', 'Brace', 'Corno', 'Fumo', 'Pece'];
   const STYLES = ['leale', 'furbo', 'specchio', 'specchio', 'leale', 'furbo', 'specchio'];
+
+  // ======== icona del giocatore (scelta insieme al nome) ========
+  const AVATARS = ['😈', '👹', '👻', '💀', '🤡', '🦊', '🐺', '🦉', '🐍', '🦇', '🐸', '🐙', '🦂', '🐗', '🐱', '🦁'];
+  const AV_BG = ['#8c1a26', '#6b3fa0', '#2f6b8f', '#3d4a5c', '#a8452c', '#c06a1f', '#4b5563', '#7a5a2a', '#2f6b47', '#4a2b5e', '#3f7a2a', '#8a3a6a', '#8f5a1f', '#6b4a3a', '#5a5a7a', '#a87a1f'];
+  const avOk = a => AVATARS.includes(a) ? a : null;
+  let myAv = (() => { try { return avOk(localStorage.getItem('pm-avatar')); } catch (e) { return null; } })() || AVATARS[5 + Math.floor(Math.random() * 11)];
+  try { localStorage.setItem('pm-avatar', myAv); } catch (e) {} // l'icona a caso resta la stessa anche dopo una ricarica
+  const avHtml = (a, cls) => avOk(a) ? `<span class="av${cls ? ' ' + cls : ''}" style="background:${AV_BG[AVATARS.indexOf(a)]}" aria-hidden="true">${a}</span>` : '';
+  const avPicker = () => `<p>Scegli la tua icona:</p><div class="avs">${AVATARS.map((a, i) => `<button type="button" class="avb${a === myAv ? ' on' : ''}" data-a="${a}" style="background:${AV_BG[i]}" aria-label="Icona ${a}" aria-pressed="${a === myAv}">${a}</button>`).join('')}</div>`;
+  function bindAvPicker() {
+    document.querySelectorAll('.avb').forEach(b => b.onclick = () => {
+      myAv = b.dataset.a;
+      try { localStorage.setItem('pm-avatar', myAv); } catch (e) {}
+      document.querySelectorAll('.avb').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    });
+  }
 
   let peer = null, isHost = false, hostConn = null, myId = null, pub = null, practice = false;
 
@@ -245,7 +268,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
   function addCpu() {
     const n = H.cpuN++;
     const id = 'cpu' + H.cpuN;
-    H.players[id] = newPlayer(CPU_NAMES[n % CPU_NAMES.length], { cpu: true, style: STYLES[n % STYLES.length] });
+    H.players[id] = newPlayer(CPU_NAMES[n % CPU_NAMES.length], { cpu: true, style: STYLES[n % STYLES.length], av: AVATARS[n % 5] });
     H.order.push(id);
   }
 
@@ -254,7 +277,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     if (m.type === 'join') {
       if (conn) H.conns[from] = conn;
       const prev = H.players[from];
-      H.players[from] = prev ? { ...prev, online: true } : newPlayer(m.name);
+      H.players[from] = prev ? { ...prev, online: true, av: avOk(m.av) || prev.av } : newPlayer(m.name, { av: avOk(m.av) });
       if (!prev) H.order.push(from);
     } else if (m.type === 'cpu' && from === 'host' && H.stage === 'lobby' && H.order.length < MAX_PLAYERS) {
       addCpu();
@@ -286,7 +309,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       code: H.code, stage: st, round: H.round, order: H.order, inGame: H.inGame, pairs: H.pairs, rest: H.rest, practice,
       left: H.deadline ? Math.max(0, H.deadline - Date.now()) : null, total: (SECS[st] || 0) * 1000,
       players: Object.fromEntries(Object.entries(H.players).map(([pid, p]) => [pid, {
-        name: p.name, score: p.score, coops: p.coops, betrays: p.betrays, online: p.online, cpu: !!p.cpu, emo: p.emo,
+        name: p.name, av: p.av, score: p.score, coops: p.coops, betrays: p.betrays, online: p.online, cpu: !!p.cpu, emo: p.emo,
         doneSignal: pid in H.signals, doneChoose: pid in H.choices
       }])),
       mySignal: H.signals[id], heard: st === 'choose' && mate ? H.signals[mate] : undefined, myChoice: H.choices[id],
@@ -335,9 +358,11 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     panel.innerHTML = `<h2>Ti hanno invitato al tavolo</h2>
       <p>Tavolo <b class="code">${inviteCode}</b>. Scrivi il tuo nome e tocca Entra.</p>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" autocomplete="nickname" value="${esc(nick())}">
+      ${avPicker()}
       <div class="row"><button class="btn" id="go">Entra al tavolo</button></div>
       <div class="row"><button class="btn sec" id="mine">No, crea un tavolo mio</button></div>`;
     const go = () => { const n = $('nick').value.trim(); if (!n) return $('nick').focus(); saveNick(n); joinTable(inviteCode, n); };
+    bindAvPicker();
     $('go').onclick = go;
     $('nick').onkeydown = e => { if (e.key === 'Enter') go(); };
     $('mine').onclick = () => { inviteCode = null; try { history.replaceState(null, '', location.pathname); } catch (e) {} lobby(); };
@@ -349,11 +374,13 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     const online = typeof Peer !== 'undefined';
     panel.innerHTML = `<h2>Siediti al tavolo</h2>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">
+      ${avPicker()}
       ${online ? `<div class="row"><button class="btn" id="host">Crea un tavolo</button></div>
       <p>Hai ricevuto un link? Aprilo e basta. Hai solo il codice di 4 lettere? Scrivilo qui:</p>
       <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="btn sec" id="join">Entra</button></div>`
       : '<p>Il gioco online qui non si carica. Puoi provare da solo contro i diavoletti.</p>'}
       <div class="row"><button class="btn ${online ? 'sec' : ''}" id="prova">Prova contro i diavoletti</button></div>`;
+    bindAvPicker();
     const name = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); return n; };
     if (online) {
       $('host').onclick = () => createTable(name());
@@ -369,7 +396,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
 
   function setupHost(name, code) {
     myId = 'host'; H.code = code;
-    H.players = { host: newPlayer(name) }; H.order = ['host'];
+    H.players = { host: newPlayer(name, { av: myAv }) }; H.order = ['host'];
   }
 
   // prova da soli: il tavolo resta su questo telefono, gli altri sono diavoletti
@@ -405,7 +432,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       myId = id;
       hostConn = peer.connect(PREFIX + code, { reliable: true });
       const t = setTimeout(() => netError(lost), 10000);
-      hostConn.on('open', () => { clearTimeout(t); hostConn.send({ type: 'join', name }); });
+      hostConn.on('open', () => { clearTimeout(t); hostConn.send({ type: 'join', name, av: myAv }); });
       hostConn.on('data', m => { clearTimeout(t); if (m.type === 'state') { pub = m.state; pub.recv = Date.now(); render(); } });
       hostConn.on('close', () => netError('Il tavolo è stato chiuso: chi l\'ha creato è uscito o ha perso la connessione.'));
     });
@@ -420,6 +447,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
   }
 
   // ======== disegno ========
+  const who = id => avHtml(pub.players[id] && pub.players[id].av) + esc(nameOf(id));
   const nameOf = id => (pub.players[id] ? pub.players[id].name : 'Giocatore') + (id === myId ? ' (tu)' : '');
   const fame = p => `<span class="fame">🤝 ${p.coops} · 😈 ${p.betrays}</span>`;
   const mateIn = (pairs, id) => { const p = (pairs || []).find(p => p.includes(id)); return p ? (p[0] === id ? p[1] : p[0]) : null; };
@@ -443,7 +471,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
         info = `${fame(p)}<br>${doing}${p.online ? '' : ' · scollegato'}`;
       }
       const cls = ['seat', id === myId ? 'me' : '', st !== 'end' && id === mate ? 'mate' : '', top != null && p.score === top ? 'win' : ''].join(' ');
-      return `<div class="${cls}"><span class="nm">${esc(nameOf(id))}${p.emo ? `<span class="emo">${p.emo}</span>` : ''}</span><span class="pt">${p.score}</span><span class="info">${info}</span></div>`;
+      return `<div class="${cls}"><span class="nm">${who(id)}${p.emo ? `<span class="emo">${p.emo}</span>` : ''}</span><span class="pt">${p.score}</span><span class="info">${info}</span></div>`;
     }).join('');
   }
 
@@ -461,9 +489,9 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     const line = (a, b) => {
       const ca = r.choices[a], cb = r.choices[b];
       return `<div class="pair${a === myId || b === myId ? ' mine' : ''}">
-        <span class="l">${esc(nameOf(a))} <span class="${r.pts[a] ? 'g' : 'z'}">+${r.pts[a]}</span></span>
+        <span class="l">${who(a)} <span class="${r.pts[a] ? 'g' : 'z'}">+${r.pts[a]}</span></span>
         <span class="m">${ca === 'C' ? '🤝' : '😈'} ${cb === 'C' ? '🤝' : '😈'}</span>
-        <span><span class="${r.pts[b] ? 'g' : 'z'}">+${r.pts[b]}</span> ${esc(nameOf(b))}</span></div>`;
+        <span><span class="${r.pts[b] ? 'g' : 'z'}">+${r.pts[b]}</span> ${who(b)}</span></div>`;
     };
     return `<div class="pairs">${r.pairs.map(([a, b]) => line(a, b)).join('')}${r.rest ? `<div class="pair"><span class="l">${esc(nameOf(r.rest))}</span><span class="m">💤</span><span class="g">+${r.pts[r.rest]}</span></div>` : ''}</div>`;
   }
@@ -504,12 +532,12 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       const m = pub.players[mate];
       if (me.doneSignal) {
         msg.textContent = 'Segnale mandato';
-        panel.innerHTML = `<h2>Sei in coppia con ${esc(nameOf(mate))}</h2>
+        panel.innerHTML = `<h2>Sei in coppia con ${who(mate)}</h2>
           <p>Hai mandato: <b>${sigText(pub.mySignal)}</b>. Fra poco vedrai il suo segnale e sceglierai.</p>`;
         return;
       }
       msg.textContent = 'Manda un segnale';
-      panel.innerHTML = `<h2>Sei in coppia con ${esc(nameOf(mate))}</h2>
+      panel.innerHTML = `<h2>Sei in coppia con ${who(mate)}</h2>
         <p>Finora: <b>${m.coops}</b> patti rispettati, <b>${m.betrays}</b> tradimenti. Mandagli un segnale: lo vede solo chi è in coppia con te, e non è una promessa.</p>
         <div class="sigs">${Object.entries(SIGNALS).map(([k, s]) => `<button class="sig" data-s="${k}"><span class="e">${s.e}</span>${s.t}</button>`).join('')}</div>
         <div class="row"><button class="btn sec" id="nosig">Non mando niente</button></div>`;
@@ -525,7 +553,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
         return;
       }
       msg.textContent = 'Patto o tradimento?';
-      panel.innerHTML = `<p>${esc(nameOf(mate))} ti ha mandato:</p>
+      panel.innerHTML = `<p>${who(mate)} ti ha mandato:</p>
         <div class="note">${heard && SIGNALS[heard] ? SIGNALS[heard].e : '…'}<small>${heard && SIGNALS[heard] ? SIGNALS[heard].t : 'Nessun segnale'}</small></div>
         <div class="choice">
           <button class="big c" data-c="C"><span class="e">🤝</span>Patto</button>
@@ -541,10 +569,10 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       let head;
       if (r.rest === myId) head = `Hai riposato: +${r.pts[myId]}`;
       else {
-        const mine = r.choices[myId], theirs = r.choices[mate], who = esc(nameOf(mate));
-        if (mine === 'C' && theirs === 'C') head = `Patto rispettato con ${who}: +${r.pts[myId]}`;
-        else if (mine === 'C') head = `${who} ti ha tradito! +0`;
-        else if (theirs === 'C') head = `Hai tradito ${who}: +${r.pts[myId]}`;
+        const mine = r.choices[myId], theirs = r.choices[mate], mw = who(mate);
+        if (mine === 'C' && theirs === 'C') head = `Patto rispettato con ${mw}: +${r.pts[myId]}`;
+        else if (mine === 'C') head = `${mw} ti ha tradito! +0`;
+        else if (theirs === 'C') head = `Hai tradito ${mw}: +${r.pts[myId]}`;
         else head = `Vi siete traditi a vicenda: +${r.pts[myId]}`;
       }
       msg.textContent = 'Com\'è andata';
@@ -556,10 +584,10 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     // fine partita: classifica di tutti
     const ranked = pub.inGame.slice().sort((a, b) => pub.players[b].score - pub.players[a].score);
     const best = pub.players[ranked[0]].score;
-    const champs = ranked.filter(id => pub.players[id].score === best).map(id => esc(nameOf(id)));
+    const champs = ranked.filter(id => pub.players[id].score === best).map(id => who(id));
     msg.textContent = 'Fine partita';
     panel.innerHTML = `<h2>${champs.length > 1 ? 'Pareggio tra ' + champs.join(' e ') : 'Vince ' + champs[0]} con ${best} punti</h2>
-      <div class="rank">${ranked.map((id, i) => `<div><span>${i + 1}.</span><span>${esc(nameOf(id))}</span>${fame(pub.players[id])}<b>${pub.players[id].score}</b></div>`).join('')}</div>
+      <div class="rank">${ranked.map((id, i) => `<div><span>${i + 1}.</span><span>${who(id)}</span>${fame(pub.players[id])}<b>${pub.players[id].score}</b></div>`).join('')}</div>
       ${r ? `<p>Ultimo turno (doppio):</p>${pairsHtml(r)}` : ''}${emoRow()}
       <div class="row">${isHost ? '<button class="btn" id="again">Nuova partita</button>' : ''}${exit}</div>`;
     if (isHost) $('again').onclick = () => act({ type: 'start' });
