@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'Asta del Diavolo</title>
+<meta name="claude:search" content="Gioco d'asta e bluff per 3-8 giocatori, ognuno dal suo telefono e senza parlare. A ogni turno si mette all'asta uno scrigno: solo il guardiano sa se è un tesoro o maledetto e può mentire; poi tutti offrono monete in segreto. Tavolo rosso scuro con monete e scrigni.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;600;700&display=swap">
+<style>
+/* Layout: colonna unica. In alto stato e timer, poi lo scrigno del turno e i giocatori con monete e scrigni vinti, in fondo il pannello delle scelte. */
+:root {
+  --bg: #1a0a0c; --felt: #4a1016; --felt-edge: #2c0a0e; --panel: #2a1013; --fg: #f7ebe0; --muted: #c9a99c;
+  --accent: #ffb23e; --card: #fbf7f0; --ink: #1d1416; --good: #7fe0a0; --bad: #ff7a7a;
+  --display: "Bricolage Grotesque", "Arial Black", system-ui, sans-serif;
+  --body: "Figtree", system-ui, -apple-system, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px;
+  padding: 16px max(16px, env(safe-area-inset-right, 0px)) 28px max(16px, env(safe-area-inset-left, 0px)); }
+.wrap { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+h1 { font-family: var(--display); font-weight: 800; font-size: clamp(22px, 6vw, 30px); margin: 0; }
+h1 span { color: var(--accent); }
+h1 a { color: inherit; text-decoration: none; }
+.table { background: radial-gradient(ellipse at 50% 30%, var(--felt), var(--felt-edge)); border-radius: 18px; padding: 14px;
+  display: flex; flex-direction: column; gap: 10px; box-shadow: inset 0 0 0 2px rgba(255,178,62,.18); }
+.status { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.status .msg { font-weight: 700; }
+.status .rnd { font-family: var(--display); color: var(--accent); font-variant-numeric: tabular-nums; }
+.timer { font-family: var(--display); font-size: 30px; line-height: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.tbar { flex-basis: 100%; height: 8px; border-radius: 4px; background: rgba(247,235,224,.15); overflow: hidden; }
+.tbar i { display: block; height: 100%; width: 100%; background: var(--accent); transition: width .5s linear; }
+.status.live { position: sticky; top: 0; z-index: 5; background: var(--felt-edge); margin: -4px -6px 0; padding: 8px 10px; border-radius: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.status.hurry .timer { color: #ff5a5a; animation: pulse .5s ease-in-out infinite alternate; }
+.status.hurry .tbar i { background: #ff5a5a; }
+@keyframes pulse { to { transform: scale(1.12); } }
+.seats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seat { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; padding: 9px 11px; border-radius: 12px; background: rgba(26,10,12,.45); min-width: 0; }
+.seat.me { box-shadow: inset 0 0 0 2px rgba(247,235,224,.35); }
+.seat.mate { box-shadow: inset 0 0 0 2px var(--accent); background: rgba(255,178,62,.12); }
+.seat.win { box-shadow: inset 0 0 0 2px var(--good); background: rgba(127,224,160,.12); }
+.seat .nm { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat .pt { font-family: var(--display); font-size: 20px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.seat .info { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.seat .emo { font-size: 20px; margin-left: 4px; }
+.fame { white-space: nowrap; }
+.panel { background: var(--panel); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.panel h2 { font-family: var(--display); font-size: 20px; margin: 0; }
+.panel p { margin: 0; color: var(--muted); line-height: 1.5; }
+.panel p b { color: var(--fg); }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+button.btn { font: 700 15px var(--body); color: var(--ink); background: var(--accent); border: 0; border-radius: 999px; padding: 11px 22px; cursor: pointer; }
+button.sec { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 2px rgba(247,235,224,.35); }
+button:disabled.btn { opacity: .4; cursor: not-allowed; }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--good); outline-offset: 2px; }
+.wa { background: #25d366 !important; color: #0b1a10 !important; }
+.link { font-size: 13px; overflow-wrap: anywhere; background: rgba(247,235,224,.06); border-radius: 8px; padding: 8px 10px; user-select: all; -webkit-user-select: all; }
+input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var(--fg); border: 1px solid rgba(247,235,224,.25); border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0; }
+.code { font-family: var(--display); font-size: 22px; color: var(--accent); letter-spacing: .12em; }
+.sigs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sig { border: 0; border-radius: 12px; padding: 12px 8px; background: rgba(247,235,224,.08); color: var(--fg); font: 700 14px var(--body); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.sig .e { font-size: 28px; }
+.sig.sel { box-shadow: inset 0 0 0 2px var(--good); background: rgba(127,224,160,.14); }
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.big { border: 0; border-radius: 16px; padding: 18px 8px; font: 800 20px var(--display); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.big .e { font-size: 40px; }
+.big small { font: 600 12.5px var(--body); opacity: .8; }
+.big.c { background: #2f6b47; color: #eafff1; }
+.big.t { background: #8c1a26; color: #fff0f0; }
+.note { font-size: 34px; text-align: center; padding: 10px; border-radius: 12px; background: rgba(247,235,224,.06); }
+.note small { display: block; font-size: 14px; color: var(--muted); margin-top: 4px; }
+.pairs { display: flex; flex-direction: column; gap: 6px; }
+.pair { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(247,235,224,.05); font-size: 14px; }
+.pair.mine { box-shadow: inset 0 0 0 2px var(--accent); }
+.pair .l { text-align: right; } .pair .m { font-size: 20px; white-space: nowrap; }
+.pair .g { color: var(--good); font-weight: 700; } .pair .z { color: var(--muted); font-weight: 700; }
+.emos { display: flex; gap: 6px; flex-wrap: wrap; }
+.emos button { font-size: 24px; background: rgba(247,235,224,.08); border: 0; border-radius: 10px; padding: 6px 10px; cursor: pointer; }
+.rank { display: flex; flex-direction: column; gap: 6px; }
+.rank div { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 10px; background: rgba(247,235,224,.05); }
+.rank div:first-child { box-shadow: inset 0 0 0 2px var(--good); }
+.rank b { font-family: var(--display); color: var(--accent); font-size: 18px; }
+.pts { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 13.5px; color: var(--muted); }
+.pts span:nth-child(odd) { white-space: nowrap; }
+.rules { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.rules summary { cursor: pointer; font-weight: 700; color: var(--fg); }
+/* icona di ogni giocatore: un disegno in un cerchio colorato */
+.av { display: inline-flex; align-items: center; justify-content: center; width: 1.7em; height: 1.7em; border-radius: 50%; font-size: 1em; line-height: 1; flex: none; vertical-align: middle; margin-right: .35em; box-shadow: inset 0 0 0 2px rgba(247,235,224,.25); }
+.av.big { width: 64px; height: 64px; font-size: 36px; margin: 0; }
+.avs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.avb { aspect-ratio: 1; border: 0; border-radius: 50%; font-size: clamp(18px, 5vw, 24px); cursor: pointer; padding: 0; box-shadow: inset 0 0 0 2px rgba(247,235,224,.2); }
+.avb.on { box-shadow: 0 0 0 3px var(--accent); transform: scale(1.08); }
+@media (prefers-reduced-motion: reduce) { .avb.on { transform: none; } }
+@media (max-width: 360px) { .seats { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .status.hurry .timer { animation: none; } }
+.chest { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; align-items: center; padding: 12px 14px; border-radius: 14px; background: rgba(26,10,12,.55); }
+.ch-box { grid-row: span 3; font-size: 64px; line-height: 1; }
+.ch-v b { font: 800 34px var(--display); } .ch-v small { color: var(--muted); font-size: 13px; margin-left: 8px; }
+.ch-l { font-size: 15px; } .ch-s { color: var(--muted); font-size: 12.5px; }
+.chest > .ch-l:only-child { grid-column: 1 / -1; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+.bidbox { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.bidbox output { font: 800 52px var(--display); color: var(--accent); min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+.bidbox .btn { font-size: 26px; width: 56px; height: 56px; padding: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.chips button { font: 700 15px var(--body); border: 0; border-radius: 999px; padding: 9px 14px; background: rgba(247,235,224,.1); color: var(--fg); cursor: pointer; }
+</style>
+<body>
+<div class="wrap">
+  <h1><a href="index.html" aria-label="Torna ai giochi">←</a> L'Asta del <span>Diavolo</span></h1>
+  <div class="table">
+    <div class="status" id="status"><span class="msg" id="msg">Gioco online</span><span class="rnd" id="rnd"></span><span class="timer" id="timer"></span><div class="tbar" id="tbar" hidden><i id="tfill"></i></div></div>
+    <div class="chest" id="chest" hidden></div>
+    <div class="seats" id="seats"></div>
+  </div>
+  <div class="panel" id="panel"></div>
+  <details class="rules">
+    <summary>Regole</summary>
+    <p>Si gioca in 3–8, ognuno dal suo telefono, senza parlare. Tutti partono con 15 monete. La partita dura 6 turni.</p>
+    <p>A ogni turno si mette all'asta uno scrigno. Può essere un tesoro (da +5 a +12 punti) oppure maledetto (−6, −8 o −10). In tutta la partita gli scrigni maledetti sono 2.</p>
+    <p>Solo uno a turno, il guardiano, vede cosa c'è dentro. Può mandare a tutti un segnale: "È un tesoro" o "È maledetto". Può anche mentire. Dopo ogni turno tutti vedono se il guardiano ha detto la verità.</p>
+    <p>Poi tutti, guardiano compreso, offrono in segreto delle monete. L'offerta più alta vince lo scrigno e paga le monete. Se le offerte più alte sono pari, vince chi ha offerto prima.</p>
+    <p>Alla fine contano i punti degli scrigni più le monete rimaste. Vince chi ha di più.</p>
+  </details>
+</div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(() => {
+  const ROUNDS = 6, PREFIX = 'astadiavolo-v1-', MIN_PLAYERS = 3, MAX_PLAYERS = 8, START_COINS = 15;
+  const SECS = { info: 15, bid: 20, result: 10 };
+  const GOOD = [5, 6, 7, 8, 10, 12], BAD = [-6, -8, -10];
+  const SIGNALS = { tesoro: { e: '💰', t: 'È un tesoro' }, maledetto: { e: '💀', t: 'È maledetto' } };
+  const $ = id => document.getElementById(id);
+  const panel = $('panel'), msg = $('msg'), rnd = $('rnd'), seatsEl = $('seats'), chestEl = $('chest');
+  const statusEl = $('status'), timerEl = $('timer'), tbar = $('tbar'), tfill = $('tfill');
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const code4 = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
+  const nick = () => { try { return localStorage.getItem('pm-nick') || ''; } catch (e) { return ''; } };
+  const saveNick = n => { try { localStorage.setItem('pm-nick', n); } catch (e) {} };
+  const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const rr = (a, b) => a + Math.random() * (b - a);
+  const CPU_NAMES = ['Rosso', 'Lilla', 'Zolfo', 'Brace', 'Corno', 'Fumo', 'Pece'];
+  const HONESTY = [.9, .35, .65, .8, .5, .7, .4];
+  const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v);
+
+  // ======== icona del giocatore (scelta insieme al nome) ========
+  const AVATARS = ['😈', '👹', '👻', '💀', '🤡', '🦊', '🐺', '🦉', '🐍', '🦇', '🐸', '🐙', '🦂', '🐗', '🐱', '🦁'];
+  const AV_BG = ['#8c1a26', '#6b3fa0', '#2f6b8f', '#3d4a5c', '#a8452c', '#c06a1f', '#4b5563', '#7a5a2a', '#2f6b47', '#4a2b5e', '#3f7a2a', '#8a3a6a', '#8f5a1f', '#6b4a3a', '#5a5a7a', '#a87a1f'];
+  const avOk = a => AVATARS.includes(a) ? a : null;
+  let myAv = (() => { try { return avOk(localStorage.getItem('pm-avatar')); } catch (e) { return null; } })() || AVATARS[5 + Math.floor(Math.random() * 11)];
+  try { localStorage.setItem('pm-avatar', myAv); } catch (e) {} // l'icona a caso resta la stessa anche dopo una ricarica
+  const avHtml = (a, cls) => avOk(a) ? `<span class="av${cls ? ' ' + cls : ''}" style="background:${AV_BG[AVATARS.indexOf(a)]}" aria-hidden="true">${a}</span>` : '';
+  const avPicker = () => `<p>Scegli la tua icona:</p><div class="avs">${AVATARS.map((a, i) => `<button type="button" class="avb${a === myAv ? ' on' : ''}" data-a="${a}" style="background:${AV_BG[i]}" aria-label="Icona ${a}" aria-pressed="${a === myAv}">${a}</button>`).join('')}</div>`;
+  function bindAvPicker() {
+    document.querySelectorAll('.avb').forEach(b => b.onclick = () => {
+      myAv = b.dataset.a;
+      try { localStorage.setItem('pm-avatar', myAv); } catch (e) {}
+      document.querySelectorAll('.avb').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+    });
+  }
+
+
+  let peer = null, isHost = false, hostConn = null, myId = null, pub = null, practice = false, bid = 0;
+
+  // ======== regole (usate solo da chi tiene il tavolo) ========
+  // stage: lobby → info (il guardiano guarda e segnala) → bid (offerte segrete) → result → … → end
+  const fresh = () => ({ code: '', stage: 'lobby', round: 0, players: {}, order: [], inGame: [], conns: {}, cpuN: 0,
+    chests: [], guard: null, signal: undefined, bids: {}, bidT: {}, result: null, history: [], deadline: 0, timer: null });
+  const H = fresh();
+  const value = () => H.chests[H.round - 1];
+
+  function setStage(st) {
+    H.stage = st; clearTimeout(H.timer);
+    const s = SECS[st];
+    if (s) { H.deadline = Date.now() + s * 1000; H.timer = setTimeout(() => onTimeout(st, H.round), s * 1000 + 50); }
+    else H.deadline = 0;
+  }
+  function onTimeout(st, round) {
+    if (H.stage !== st || H.round !== round) return;
+    if (st === 'info' && H.signal === undefined) H.signal = null;
+    if (st === 'bid') H.inGame.forEach(id => { if (!(id in H.bids)) H.bids[id] = 0; });
+    if (st === 'result') { if (H.round >= ROUNDS) setStage('end'); else newRound(); broadcast(); return; }
+    advance(); broadcast();
+  }
+
+  // quanto si fida il computer del guardiano: dalle verità e bugie già viste
+  const trustOf = id => { const p = H.players[id]; return (p.truths + 1) / (p.truths + p.lies + 2); };
+
+  function cpuMoves() {
+    const v = value();
+    if (H.stage === 'info' && H.signal === undefined && H.players[H.guard].cpu) {
+      const honest = Math.random() < H.players[H.guard].honesty;
+      const truth = v > 0 ? 'tesoro' : 'maledetto';
+      H.signal = honest ? truth : (Math.random() < .8 ? (truth === 'tesoro' ? 'maledetto' : 'tesoro') : null);
+    }
+    if (H.stage === 'bid') {
+      const left = ROUNDS - H.round + 1, badLeft = 2 - H.history.filter(h => h.value < 0).length;
+      let pBad = Math.max(0, Math.min(1, badLeft / left));
+      const w = Math.max(0, trustOf(H.guard) * 2 - 1);
+      if (H.signal === 'maledetto') pBad += (1 - pBad) * w * .8;
+      if (H.signal === 'tesoro') pBad *= 1 - w * .8;
+      const ev = (1 - pBad) * 8 + pBad * -8;
+      H.inGame.forEach(id => {
+        const p = H.players[id];
+        if (!p.cpu || id in H.bids) return;
+        let b;
+        if (id === H.guard) b = v > 0 ? Math.round(v * rr(.4, .85)) : 0;
+        else b = ev > 1 ? Math.round(ev * rr(.45, 1.05)) : (Math.random() < .15 ? 1 : 0);
+        H.bids[id] = Math.max(0, Math.min(p.coins, b)); H.bidT[id] = Date.now() + rr(2000, 14000);
+      });
+    }
+  }
+
+  function advance() {
+    cpuMoves();
+    if (H.stage === 'info' && H.signal !== undefined) { setStage('bid'); cpuMoves(); }
+    if (H.stage === 'bid' && H.inGame.every(id => id in H.bids)) {
+      const v = value(), top = Math.max(...H.inGame.map(id => H.bids[id]));
+      const tops = H.inGame.filter(id => H.bids[id] === top).sort((a, b) => (H.bidT[a] || Infinity) - (H.bidT[b] || Infinity));
+      const winner = top > 0 ? tops[0] : null;
+      if (winner) { const p = H.players[winner]; p.coins -= top; p.score += v; p.won.push(v); }
+      const truth = H.signal ? (H.signal === 'tesoro') === (v > 0) : null;
+      if (truth === true) H.players[H.guard].truths++;
+      if (truth === false) H.players[H.guard].lies++;
+      H.result = { value: v, bids: { ...H.bids }, winner, tie: top > 0 && tops.length > 1, signal: H.signal, guard: H.guard, truth };
+      H.history.push({ value: v });
+      setStage('result');
+    }
+  }
+
+  function newRound() {
+    H.round++; H.bids = {}; H.bidT = {}; H.signal = undefined; H.result = null;
+    H.guard = H.inGame[(H.round - 1 + H.guardOffset) % H.inGame.length];
+    setStage('info'); cpuMoves();
+  }
+
+  function newPlayer(name, extra) { return { name: String(name || 'Giocatore').slice(0, 16), score: 0, coins: START_COINS, won: [], truths: 0, lies: 0, online: true, ...extra }; }
+  function addCpu() {
+    const n = H.cpuN++;
+    H.players['cpu' + H.cpuN] = newPlayer(CPU_NAMES[n % CPU_NAMES.length], { cpu: true, av: AVATARS[n % 5], honesty: HONESTY[n % HONESTY.length] });
+    H.order.push('cpu' + H.cpuN);
+  }
+
+  function hostHandle(from, m, conn) {
+    const inG = H.inGame.includes(from);
+    if (m.type === 'join') {
+      if (conn) H.conns[from] = conn;
+      const prev = H.players[from];
+      H.players[from] = prev ? { ...prev, online: true, av: avOk(m.av) || prev.av } : newPlayer(m.name, { av: avOk(m.av) });
+      if (!prev) H.order.push(from);
+    } else if (m.type === 'cpu' && from === 'host' && H.stage === 'lobby' && H.order.length < MAX_PLAYERS) {
+      addCpu();
+    } else if (m.type === 'start' && from === 'host' && (H.stage === 'lobby' || H.stage === 'end')) {
+      H.order = H.order.filter(id => H.players[id].online);
+      if (H.order.length < MIN_PLAYERS) return;
+      H.inGame = H.order.slice(0, MAX_PLAYERS);
+      H.inGame.forEach(id => Object.assign(H.players[id], { score: 0, coins: START_COINS, won: [], truths: 0, lies: 0 }));
+      H.chests = shuffle([...shuffle(GOOD).slice(0, 4), ...shuffle(BAD).slice(0, 2)]);
+      H.history = []; H.round = 0; H.guardOffset = Math.floor(Math.random() * H.inGame.length); newRound();
+    } else if (m.type === 'signal' && from === H.guard && H.stage === 'info' && m.round === H.round && H.signal === undefined) {
+      if (m.signal !== null && !(m.signal in SIGNALS)) return;
+      H.signal = m.signal;
+    } else if (m.type === 'bid' && inG && H.stage === 'bid' && m.round === H.round && !(from in H.bids)) {
+      const b = Math.floor(Number(m.bid));
+      if (!(b >= 0 && b <= H.players[from].coins)) return;
+      H.bids[from] = b; H.bidT[from] = Date.now();
+    } else if (m.type === 'next' && from === 'host' && H.stage === 'result') {
+      if (H.round >= ROUNDS) setStage('end'); else newRound();
+    } else return;
+    advance();
+    broadcast();
+  }
+
+  // il valore dello scrigno lo riceve solo il guardiano, finché non si apre
+  function stateFor(id) {
+    const st = H.stage, open = st === 'result' || st === 'end';
+    return {
+      code: H.code, stage: st, round: H.round, order: H.order, inGame: H.inGame, practice, guard: H.guard,
+      left: H.deadline ? Math.max(0, H.deadline - Date.now()) : null, total: (SECS[st] || 0) * 1000,
+      players: Object.fromEntries(Object.entries(H.players).map(([pid, p]) => [pid, {
+        name: p.name, av: p.av, score: p.score, coins: p.coins, won: p.won, truths: p.truths, lies: p.lies, online: p.online, cpu: !!p.cpu, bidDone: pid in H.bids
+      }])),
+      secret: id === H.guard && st !== 'lobby' ? value() : null,
+      signal: st === 'info' ? (id === H.guard ? H.signal : undefined) : H.signal,
+      myBid: H.bids[id], badSeen: H.history.filter(h => h.value < 0).length,
+      result: open ? H.result : null, chests: st === 'end' ? H.chests : null
+    };
+  }
+
+  function broadcast() {
+    Object.entries(H.conns).forEach(([id, c]) => { try { if (c.open) c.send({ type: 'state', state: stateFor(id) }); } catch (e) {} });
+    pub = stateFor('host'); pub.recv = Date.now(); render();
+  }
+  function act(m) { if (isHost) hostHandle('host', m); else if (hostConn && hostConn.open) hostConn.send(m); }
+
+  // ======== timer ben visibile ========
+  setInterval(drawTimer, 250);
+  function drawTimer() {
+    if (!pub || pub.left == null || !pub.total) { timerEl.textContent = ''; tbar.hidden = true; statusEl.classList.remove('live', 'hurry'); return; }
+    const ms = pub.left - (Date.now() - pub.recv), sec = Math.max(0, Math.ceil(ms / 1000));
+    timerEl.textContent = sec + 's'; tbar.hidden = false;
+    tfill.style.width = Math.max(0, Math.min(100, ms / pub.total * 100)) + '%';
+    statusEl.classList.add('live'); statusEl.classList.toggle('hurry', sec <= 5 && pub.stage !== 'result');
+  }
+
+  // ======== rete ========
+  const GAME = "L'Asta del Diavolo";
+  let inviteCode = (() => { const t = new URLSearchParams(location.search).get('t'); return t && /^[A-Za-z]{4}$/.test(t) ? t.toUpperCase() : null; })();
+  const inviteUrl = code => location.origin + location.pathname + '?t=' + code;
+  const readCode = v => { const m = String(v).match(/[?&]t=([A-Za-z]{4})/); return (m ? m[1] : String(v).trim()).toUpperCase(); };
+  function inviteHtml(code) {
+    return `<p><b>Invita gli amici:</b> manda il link, lo aprono, scrivono il nome e sono al tavolo.</p>
+      <div class="row"><button class="btn wa" id="wa">Invia su WhatsApp</button><button class="btn sec" id="share">${navigator.share ? 'Condividi…' : 'Copia il link'}</button></div>
+      <p class="link" id="invlink">${esc(inviteUrl(code))}</p>`;
+  }
+  function bindInvite(code) {
+    const url = inviteUrl(code), text = `Vieni a giocare a ${GAME} con me! Apri il link e scrivi il tuo nome:`;
+    $('wa').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), '_blank', 'noopener'); };
+    $('share').onclick = async () => {
+      if (navigator.share) { try { await navigator.share({ title: GAME, text, url }); } catch (e) {} return; }
+      try { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copiato!'; }
+      catch (e) { const r = document.createRange(); r.selectNodeContents($('invlink')); getSelection().removeAllRanges(); getSelection().addRange(r); }
+    };
+  }
+  function invited() {
+    msg.textContent = 'Sei invitato';
+    panel.innerHTML = `<h2>Ti hanno invitato al tavolo</h2>
+      <p>Tavolo <b class="code">${inviteCode}</b>. Scrivi il tuo nome e tocca Entra.</p>
+      <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" autocomplete="nickname" value="${esc(nick())}">
+      ${avPicker()}
+      <div class="row"><button class="btn" id="go">Entra al tavolo</button></div>
+      <div class="row"><button class="btn sec" id="mine">No, crea un tavolo mio</button></div>`;
+    const go = () => { const n = $('nick').value.trim(); if (!n) return $('nick').focus(); saveNick(n); joinTable(inviteCode, n); };
+    bindAvPicker();
+    $('go').onclick = go;
+    $('nick').onkeydown = e => { if (e.key === 'Enter') go(); };
+    $('mine').onclick = () => { inviteCode = null; try { history.replaceState(null, '', location.pathname); } catch (e) {} lobby(); };
+    if (!nick()) $('nick').focus();
+  }
+  function lobby() {
+    msg.textContent = 'Gioco online'; rnd.textContent = ''; seatsEl.innerHTML = ''; drawTimer();
+    if (inviteCode && typeof Peer !== 'undefined') return invited();
+    const online = typeof Peer !== 'undefined';
+    panel.innerHTML = `<h2>Siediti al tavolo</h2>
+      <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">
+      ${avPicker()}
+      ${online ? `<div class="row"><button class="btn" id="host">Crea un tavolo</button></div>
+      <p>Hai ricevuto un link? Aprilo e basta. Hai solo il codice di 4 lettere? Scrivilo qui:</p>
+      <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="btn sec" id="join">Entra</button></div>`
+      : '<p>Il gioco online qui non si carica. Puoi provare da solo contro i diavoletti.</p>'}
+      <div class="row"><button class="btn ${online ? 'sec' : ''}" id="prova">Prova contro i diavoletti</button></div>`;
+    bindAvPicker();
+    const name = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); return n; };
+    if (online) {
+      $('host').onclick = () => createTable(name());
+      $('join').onclick = () => { const c = readCode($('code').value); if (c.length !== 4) return $('code').focus(); joinTable(c, name()); };
+    }
+    $('prova').onclick = () => practiceTable(name());
+  }
+
+  function netError(text) {
+    panel.innerHTML = `<p>${text}</p><div class="row"><button class="btn" id="back">Indietro</button></div>`;
+    $('back').onclick = () => { leave(); lobby(); };
+  }
+
+  function setupHost(name, code) {
+    myId = 'host'; H.code = code;
+    H.players = { host: newPlayer(name, { av: myAv }) }; H.order = ['host'];
+  }
+
+  // prova da soli: il tavolo resta su questo telefono, gli altri sono diavoletti
+  function practiceTable(name) {
+    isHost = true; practice = true; setupHost(name, 'PROVA');
+    while (H.order.length < 5) addCpu();
+    broadcast();
+  }
+
+  function createTable(name, tries = 0) {
+    isHost = true; practice = false; panel.innerHTML = '<p>Creo il tavolo…</p>';
+    const code = code4();
+    peer = new Peer(PREFIX + code);
+    peer.on('open', () => {
+      setupHost(name, code);
+      peer.on('connection', conn => {
+        conn.on('data', m => hostHandle(conn.peer, m, conn));
+        conn.on('close', () => { if (H.players[conn.peer]) H.players[conn.peer].online = false; delete H.conns[conn.peer]; broadcast(); });
+      });
+      broadcast();
+    });
+    peer.on('error', e => {
+      if (e.type === 'unavailable-id' && tries < 5) { peer.destroy(); return createTable(name, tries + 1); }
+      netError('Non riesco a creare il tavolo. Controlla la connessione e riprova.');
+    });
+  }
+
+  function joinTable(code, name) {
+    isHost = false; practice = false; panel.innerHTML = `<p>Mi collego al tavolo ${esc(code)}…</p>`;
+    const lost = `Non trovo il tavolo ${esc(code)}. Chi l'ha creato deve tenere la pagina aperta. Se il link o il codice è vecchio, chiedine uno nuovo.`;
+    peer = new Peer();
+    peer.on('open', id => {
+      myId = id;
+      hostConn = peer.connect(PREFIX + code, { reliable: true });
+      const t = setTimeout(() => netError(lost), 10000);
+      hostConn.on('open', () => { clearTimeout(t); hostConn.send({ type: 'join', name, av: myAv }); });
+      hostConn.on('data', m => { clearTimeout(t); if (m.type === 'state') { pub = m.state; pub.recv = Date.now(); render(); } });
+      hostConn.on('close', () => netError('Il tavolo è stato chiuso: chi l\'ha creato è uscito o ha perso la connessione.'));
+    });
+    peer.on('error', e => netError(e.type === 'peer-unavailable' ? lost : 'Problema di connessione. Riprova.'));
+  }
+
+  function leave() {
+    try { if (peer) peer.destroy(); } catch (e) {}
+    clearTimeout(H.timer);
+    peer = null; hostConn = null; pub = null; isHost = false; practice = false;
+    Object.assign(H, fresh());
+  }
+
+  // ======== disegno ========
+  const nameOf = id => (pub.players[id] ? pub.players[id].name : 'Giocatore') + (id === myId ? ' (tu)' : '');
+  const who = id => avHtml(pub.players[id] && pub.players[id].av) + esc(nameOf(id));
+  const total = p => p.score + p.coins;
+  let lastKey = '';
+
+  function chest() {
+    const st = pub.stage;
+    chestEl.hidden = st === 'lobby';
+    if (st === 'lobby') return;
+    const r = pub.result, sig = pub.signal;
+    let big = '🎁', cls = '', line = `Scrigno ${pub.round} di ${ROUNDS} · maledetti già usciti: ${pub.badSeen} di 2`;
+    if (r && st !== 'end') { big = r.value > 0 ? '💰' : '💀'; cls = r.value > 0 ? 'good' : 'bad'; }
+    const val = r && st !== 'end' ? `<b class="${cls}">${sgn(r.value)}</b>` : pub.secret != null && st !== 'end' ? `<b class="${pub.secret > 0 ? 'good' : 'bad'}">${sgn(pub.secret)}</b><small>Lo vedi solo tu</small>` : '';
+    const sigLine = st === 'end' ? '' : sig === undefined ? (pub.guard === myId ? '' : `${who(pub.guard)} sta guardando dentro…`)
+      : `${who(pub.guard)} dice: <b>${sig ? SIGNALS[sig].e + ' ' + SIGNALS[sig].t : '🤐 niente'}</b>`;
+    chestEl.innerHTML = st === 'end' ? `<div class="ch-l">Gli scrigni erano: <b>${pub.chests.map(sgn).join(' · ')}</b></div>`
+      : `<div class="ch-box">${big}</div><div class="ch-v">${val}</div><div class="ch-l">${sigLine}</div><div class="ch-s">${line}</div>`;
+  }
+
+  function seats() {
+    const st = pub.stage, ids = st === 'lobby' ? pub.order.filter(id => pub.players[id].online) : pub.inGame, r = pub.result;
+    const top = st === 'end' ? Math.max(...ids.map(id => total(pub.players[id]))) : null;
+    seatsEl.innerHTML = ids.map(id => {
+      const p = pub.players[id];
+      let info = '';
+      if (st === 'lobby') info = p.cpu ? 'Giocatore del computer' : 'Pronto';
+      else {
+        let doing = '';
+        if (st === 'info') doing = id === pub.guard ? '🔑 guardiano' : '';
+        else if (st === 'bid') doing = (id === pub.guard ? '🔑 ' : '') + (p.bidDone ? 'ha offerto' : 'sta offrendo…');
+        else if (r) doing = `offerta ${r.bids[id]}${r.winner === id ? ' · <b class="good">vince</b>' : ''}`;
+        info = `🪙 ${p.coins} · 🎁 ${p.won.length ? p.won.map(sgn).join(' ') : '—'}<br>🗣 ${p.truths}✓ ${p.lies}✗${doing ? ' · ' + doing : ''}${p.online ? '' : ' · scollegato'}`;
+      }
+      const cls = ['seat', id === myId ? 'me' : '', st !== 'lobby' && st !== 'end' && id === pub.guard ? 'mate' : '', (top != null && total(p) === top) || (r && st === 'result' && r.winner === id) ? 'win' : ''].join(' ');
+      return `<div class="${cls}"><span class="nm">${who(id)}</span><span class="pt">${st === 'lobby' ? '' : total(p)}</span><span class="info">${info}</span></div>`;
+    }).join('');
+  }
+
+  function render() {
+    if (!pub) return;
+    drawTimer();
+    const st = pub.stage, playing = pub.inGame.includes(myId), me = pub.players[myId];
+    if (st + pub.round !== lastKey) { bid = 0; lastKey = st + pub.round; }
+    rnd.textContent = st === 'lobby' ? '' : `Turno ${pub.round}/${ROUNDS}`;
+    chest(); seats();
+    const exit = `<button class="btn sec" id="exit">${pub.practice ? 'Esci dalla prova' : isHost ? 'Chiudi il tavolo' : 'Esci dal tavolo'}</button>`;
+    const bindExit = () => { $('exit').onclick = () => { leave(); lobby(); }; };
+
+    if (st === 'lobby') {
+      msg.textContent = pub.practice ? 'Prova contro i diavoletti' : 'Si aspettano i giocatori';
+      const n = pub.order.filter(id => pub.players[id].online).length;
+      panel.innerHTML = `<h2>Al tavolo</h2>
+        ${pub.practice ? '<p>Giochi tu contro 4 diavoletti del computer. Qualcuno dice la verità, qualcuno mente spesso: guarda chi ha mentito.</p>'
+          : `<p>Codice del tavolo: <b class="code">${esc(pub.code)}</b></p>${isHost ? inviteHtml(pub.code) : ''}
+        <p>Servono almeno ${MIN_PLAYERS} giocatori: se siete in pochi, aggiungi un diavoletto del computer.</p>`}
+        <div class="row">${isHost ? `<button class="btn" id="start" ${n >= MIN_PLAYERS ? '' : 'disabled'}>Inizia la partita</button>${pub.practice ? '' : `<button class="btn sec" id="cpu" ${n < MAX_PLAYERS ? '' : 'disabled'}>Aggiungi un diavoletto</button>`}` : '<p>Aspetta che chi ha creato il tavolo inizi la partita.</p>'}${exit}</div>`;
+      if (isHost) { $('start').onclick = () => act({ type: 'start' }); if ($('cpu')) $('cpu').onclick = () => act({ type: 'cpu' }); if (!pub.practice) bindInvite(pub.code); }
+      bindExit(); return;
+    }
+    if (!playing) {
+      msg.textContent = 'Partita in corso';
+      panel.innerHTML = `<p>Questa partita è già iniziata. Entrerai nella prossima.</p><div class="row">${exit}</div>`;
+      bindExit(); return;
+    }
+    if (st === 'info') {
+      if (pub.guard === myId && pub.signal === undefined) {
+        msg.textContent = 'Sei il guardiano';
+        panel.innerHTML = `<h2>Solo tu sai cosa c'è dentro</h2>
+          <p>Lo scrigno vale <b>${sgn(pub.secret)}</b>. Manda un segnale a tutti: puoi dire la verità o mentire. Poi offrirai anche tu.</p>
+          <div class="sigs">${Object.entries(SIGNALS).map(([k, s]) => `<button class="sig" data-s="${k}"><span class="e">${s.e}</span>${s.t}</button>`).join('')}</div>
+          <div class="row"><button class="btn sec" id="nosig">Non dico niente</button></div>`;
+        panel.querySelectorAll('.sig').forEach(b => b.onclick = () => act({ type: 'signal', round: pub.round, signal: b.dataset.s }));
+        $('nosig').onclick = () => act({ type: 'signal', round: pub.round, signal: null });
+        return;
+      }
+      msg.textContent = 'Il guardiano guarda';
+      const g = pub.players[pub.guard];
+      panel.innerHTML = `<p>${who(pub.guard)} guarda dentro lo scrigno e fra poco manderà un segnale. Finora ha detto <b>${g.truths}</b> verità e <b>${g.lies}</b> bugie.</p>`;
+      return;
+    }
+    if (st === 'bid') {
+      if (pub.myBid !== undefined) {
+        msg.textContent = 'Offerta fatta';
+        panel.innerHTML = `<h2>Hai offerto ${pub.myBid} monet${pub.myBid === 1 ? 'a' : 'e'}</h2><p>Si aspettano gli altri.</p>`;
+        return;
+      }
+      msg.textContent = 'Fai la tua offerta';
+      const max = me.coins, chips = [0, 1, 2, 3, 5, 8].filter(v => v <= max);
+      panel.innerHTML = `<p>Offri in segreto. Vince l'offerta più alta, e paga. A parità vince chi offre prima.</p>
+        <div class="bidbox"><button class="btn sec" id="minus" aria-label="Meno">−</button><output id="bidv">${bid}</output><button class="btn sec" id="plus" aria-label="Più">+</button></div>
+        <div class="chips">${chips.map(v => `<button data-v="${v}">${v}</button>`).join('')}<button data-v="${max}">Tutto (${max})</button></div>
+        <div class="row"><button class="btn" id="ok">Offro ${bid}</button></div>
+        <p>Hai ${max} monete. Le monete che restano valgono punti alla fine. Se finisce il tempo, offri 0.</p>`;
+      const set = v => { bid = Math.max(0, Math.min(max, v)); $('bidv').textContent = bid; $('ok').textContent = 'Offro ' + bid; };
+      $('minus').onclick = () => set(bid - 1); $('plus').onclick = () => set(bid + 1);
+      panel.querySelectorAll('.chips button').forEach(b => b.onclick = () => set(Number(b.dataset.v)));
+      $('ok').onclick = () => act({ type: 'bid', round: pub.round, bid });
+      return;
+    }
+    const r = pub.result;
+    const ordered = pub.inGame.slice().sort((a, b) => r.bids[b] - r.bids[a]);
+    const bidsHtml = `<div class="pairs">${ordered.map(id => `<div class="pair${id === myId ? ' mine' : ''}" style="grid-template-columns:1fr auto"><span>${who(id)}${id === r.guard ? ' 🔑' : ''}</span><b>${r.bids[id]}</b></div>`).join('')}</div>`;
+    const head = r.winner ? `${who(r.winner)} vince lo scrigno${r.tie ? ' (a pari offerta, ha offerto prima)' : ''}: ${r.value > 0 ? 'tesoro' : 'maledetto!'} ${sgn(r.value)}` : 'Nessuno ha offerto';
+    const truthTxt = r.truth === null ? `${who(r.guard)} non aveva detto niente.` : r.truth ? `${who(r.guard)} aveva detto la verità.` : `${who(r.guard)} aveva mentito!`;
+    if (st === 'result') {
+      msg.textContent = 'Si apre lo scrigno';
+      panel.innerHTML = `<h2>${head}</h2><p>${truthTxt}</p>${bidsHtml}
+        <div class="row">${isHost ? `<button class="btn" id="next">${pub.round >= ROUNDS ? 'Classifica finale' : 'Turno successivo'}</button>` : '<p>Il turno successivo parte da solo.</p>'}${exit}</div>`;
+      if (isHost) $('next').onclick = () => act({ type: 'next' });
+      bindExit(); return;
+    }
+    const ranked = pub.inGame.slice().sort((a, b) => total(pub.players[b]) - total(pub.players[a]));
+    const best = total(pub.players[ranked[0]]);
+    const champs = ranked.filter(id => total(pub.players[id]) === best).map(who);
+    msg.textContent = 'Fine partita';
+    panel.innerHTML = `<h2>${champs.length > 1 ? 'Pareggio tra ' + champs.join(' e ') : 'Vince ' + champs[0]} con ${best} punti</h2>
+      <div class="rank">${ranked.map((id, i) => { const p = pub.players[id]; return `<div><span>${i + 1}.</span><span>${who(id)}</span><span class="fame">🎁 ${sgn(p.score) || 0} + 🪙 ${p.coins}</span><b>${total(p)}</b></div>`; }).join('')}</div>
+      <div class="row">${isHost ? '<button class="btn" id="again">Nuova partita</button>' : ''}${exit}</div>`;
+    if (isHost) $('again').onclick = () => act({ type: 'start' });
+    bindExit();
+  }
+
+  lobby();
+})();
+</script>
+</body>
+</html>
