@@ -96,6 +96,7 @@ h1 span { color: var(--accent); }
 
 /* il tavolo con le carte compare solo quando si distribuisce */
 .table[hidden] { display: none; }
+.check { display: flex; align-items: center; gap: 8px; }
 .panel { background: #2a1013; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
 .panel h2 { font-family: var(--display); font-size: 20px; margin: 0; }
 .panel p { margin: 0; color: var(--muted); line-height: 1.5; }
@@ -390,7 +391,7 @@ input[type=text] {
     if (!fresh(s)) { store.del('pm-host'); return setup(); }
     Object.assign(H, s.H, { conns: {} });
     const now = Date.now();
-    Object.entries(H.players).forEach(([id, p]) => { if (id !== 'host') { p.online = false; p.offSince = now; } else p.online = true; });
+    Object.entries(H.players).forEach(([id, p]) => { if (id !== 'host' && id !== CPU) { p.online = false; p.offSince = now; } else p.online = true; });
     openHost(0, true);
   }
   function saveHost() {
@@ -425,6 +426,19 @@ input[type=text] {
     startTick();
   }
 
+  // il Diavolo: giocatore del computer che chi ha creato il tavolo può aggiungere per rendere la partita più difficile
+  const CPU = 'cpu';
+  function cpuPick() {
+    // ricorda ogni carta con probabilità 60%, altrimenti la confonde con una carta casuale
+    const belief = H.sixteen.map(c => Math.random() < 0.6 ? c : { r: 2 + Math.floor(Math.random() * 13), s: SUITS[Math.floor(Math.random() * 4)][0] });
+    let best = null, bp = [0, 1];
+    for (let a = 0; a < 16; a++) for (let b = a + 1; b < 16; b++) {
+      const ev = evaluate([...H.commons, belief[a], belief[b]]);
+      if (!best || cmp(ev.score, best.score) > 0) { best = ev; bp = [a, b]; }
+    }
+    return bp;
+  }
+
   function markOffline(pid) {
     const p = H.players[pid];
     if (p && p.online) { p.online = false; p.offSince = Date.now(); }
@@ -437,10 +451,11 @@ input[type=text] {
     if (m.type === 'join') {
       if (!conn) return;
       let pid = String(m.pid || conn.peer).slice(0, 24);
+      if (pid === CPU || pid === 'host') return;
       const name = String(m.name || 'Giocatore').slice(0, 16);
       if (!H.players[pid]) {
         // nuovo id ma stesso nome di un giocatore scollegato (es. ha chiuso la scheda): riprende il suo posto
-        const old = Object.keys(H.players).find(id => id !== 'host' && !H.players[id].online && H.players[id].name === name);
+        const old = Object.keys(H.players).find(id => id !== 'host' && id !== CPU && !H.players[id].online && H.players[id].name === name);
         if (old) {
           H.players[pid] = H.players[old]; delete H.players[old];
           H.inRound = H.inRound.map(id => id === old ? pid : id);
@@ -467,6 +482,14 @@ input[type=text] {
       H.round++; H.dealtAt = Date.now(); H.sixteen = deck.slice(0, 16); H.commons = deck.slice(16, 19);
       H.inRound = Object.keys(H.players).filter(id => H.players[id].online);
       H.picks = {}; H.revealed = false;
+      if (H.inRound.includes(CPU)) H.picks[CPU] = cpuPick();
+    } else if (m.type === 'cpu') {
+      if (from !== 'host') return;
+      if (m.on && !H.players[CPU]) H.players[CPU] = { name: 'Diavolo (computer)', wins: H.cpuWins || 0, online: true };
+      else if (!m.on && H.players[CPU]) {
+        H.cpuWins = H.players[CPU].wins; delete H.players[CPU];
+        if (!H.revealed) { H.inRound = H.inRound.filter(id => id !== CPU); delete H.picks[CPU]; }
+      } else return;
     } else if (m.type === 'pick') {
       if (m.round !== H.round || H.revealed || !H.inRound.includes(from) || H.picks[from]) return;
       const p = (m.picks || []).map(Number);
@@ -494,7 +517,7 @@ input[type=text] {
     const now = Date.now();
     let changed = false;
     Object.entries(H.players).forEach(([id, p]) => {
-      if (id === 'host') return;
+      if (id === 'host' || id === CPU) return;
       if (p.online && now - (p.lastSeen || 0) > STALE_MS) { markOffline(id); changed = true; }
     });
     if (H.round && !H.revealed) {
@@ -645,6 +668,8 @@ input[type=text] {
       const b = $('exit'); if (b) b.onclick = () => { leaveOnline(); setup(); };
       const r = $('redeal'); if (r) r.onclick = () => act({ type: 'deal', round: pub.round });
     };
+    const cpuBox = isHost ? `<label class="check"><input type="checkbox" id="cpu" ${pub.players[CPU] ? 'checked' : ''}> Gioca anche il Diavolo (computer): una difficoltà in più</label>` : '';
+    const bindCpu = () => { const c = $('cpu'); if (c) c.onchange = () => act({ type: 'cpu', on: c.checked }); };
     const codeLine = `<p>Codice del tavolo: <b style="font-family:var(--display);font-size:22px;color:var(--accent);letter-spacing:.12em">${esc(pub.code || '')}</b></p>`;
     const ph = phaseOnline();
     if (ph !== 'memo') drawTimer(null);
@@ -655,8 +680,9 @@ input[type=text] {
       panel.innerHTML = `<h2>Al tavolo</h2>${codeLine}
         ${inviteHtml(pub.code)}
         <p>Seduti: ${ids.map(id => esc(nameOf(id))).join(', ')}</p>
+        ${cpuBox}
         <div class="row"><button id="deal">Distribuisci le carte</button>${exitBtn}</div>`;
-      $('deal').onclick = () => act({ type: 'deal', round: pub.round }); bindInvite(pub.code); bindExit(); return;
+      $('deal').onclick = () => act({ type: 'deal', round: pub.round }); bindInvite(pub.code); bindExit(); bindCpu(); return;
     }
     state.sixteen = pub.sixteen; state.commons = pub.commons; showTable(true);
     const round = pub.round;
@@ -724,8 +750,9 @@ input[type=text] {
           <span class="nm">${esc(r.name)}${r.id === myId ? ' (tu)' : ''}</span><span class="hand">${r.ev.name}</span>
           <span class="cards">Ha scelto ${r.pick.map((i, k) => `${LETTERS[i]} (${label(r.two[k])})`).join(' e ')}</span>
         </div>`).join('')}</div>
+      ${cpuBox}
       <div class="row"><button id="again">Nuova mano</button>${exitBtn}</div>`;
-    $('again').onclick = () => act({ type: 'deal', round }); bindExit();
+    $('again').onclick = () => act({ type: 'deal', round }); bindExit(); bindCpu();
   }
 
   // dopo una ricarica della pagina si torna da soli al tavolo in corso
