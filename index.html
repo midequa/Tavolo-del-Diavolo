@@ -34,6 +34,10 @@ a.game:hover, a.game:focus-visible { transform: translateY(-2px); box-shadow: in
 .soon h2 { color: var(--muted); }
 .cards { font-size: 26px; letter-spacing: 2px; }
 .cards .r { color: #e2364a; }
+.how { background: var(--panel); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.how h2 { font-family: var(--display); font-size: 22px; margin: 0; }
+.how ol { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; line-height: 1.45; }
+.how p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { .game { transition: none; } }
 </style>
 </head>
@@ -63,6 +67,15 @@ a.game:hover, a.game:focus-visible { transform: translateY(-2px); box-shadow: in
       <p>In arrivo.</p>
     </div>
   </main>
+  <section class="how">
+    <h2>Giocare con un amico</h2>
+    <ol>
+      <li>Apri un gioco e tocca <b>Crea un tavolo</b> (nel Poker, prima <b>Gioca online</b>).</li>
+      <li>Tocca <b>Invia su WhatsApp</b> e scegli l'amico.</li>
+      <li>L'amico apre il link, scrive il suo nome e tocca <b>Entra al tavolo</b>.</li>
+    </ol>
+    <p>Chi crea il tavolo tiene la pagina aperta finché giocate. Nessun account, nessuna app da scaricare.</p>
+  </section>
 </div>
 </body>
 </html>

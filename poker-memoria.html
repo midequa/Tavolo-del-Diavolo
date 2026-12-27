@@ -101,6 +101,9 @@ input[type=text] {
   font: 600 15px var(--body); background: var(--bg); color: var(--fg); border: 1px solid rgba(247,235,224,.25);
   border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0;
 }
+.code { font-family: var(--display); font-size: 22px; color: var(--accent); letter-spacing: .12em; }
+.wa { background: #25d366 !important; color: #0b1a10 !important; }
+.link { font-size: 13px; overflow-wrap: anywhere; background: rgba(247,235,224,.06); border-radius: 8px; padding: 8px 10px; user-select: all; -webkit-user-select: all; }
 .players { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .check { display: flex; align-items: center; gap: 8px; }
 .results { display: flex; flex-direction: column; gap: 8px; }
@@ -245,17 +248,17 @@ input[type=text] {
     const humans = state.players.filter(p => !p.cpu);
     const hasCpu = state.players.some(p => p.cpu);
     panel.innerHTML = `
-      <h2>Chi gioca?</h2>
+      ${onlineOK ? `<h2>Ognuno dal suo telefono</h2>
+      <p>Crea un tavolo e manda il link agli amici su WhatsApp: lo aprono, scrivono il nome e giocate. Hai ricevuto un link? Aprilo e basta.</p>
+      <div class="row"><button id="online">Gioca online</button></div>
+      <hr style="border:0;border-top:1px solid rgba(247,235,224,.15);width:100%;margin:4px 0">` : ''}
+      <h2>Su un solo telefono</h2>
       <p>Scrivi i nomi dei giocatori (lascia vuoto per escluderlo). Se siete più di uno, passatevi il telefono a turno.</p>
       <div class="players">
         ${[0, 1, 2, 3].map(i => `<input type="text" id="p${i}" maxlength="16" placeholder="Giocatore ${i + 1}" value="${humans[i] ? esc(humans[i].name) : ''}">`).join('')}
       </div>
       <label class="check"><input type="checkbox" id="cpu" ${hasCpu ? 'checked' : ''}> Gioca anche il Diavolo (computer)</label>
-      <div class="row"><button id="go">Inizia: 20 secondi per memorizzare</button></div>
-      ${onlineOK ? `<hr style="border:0;border-top:1px solid rgba(247,235,224,.15);width:100%;margin:4px 0">
-      <h2>Ognuno dal suo telefono</h2>
-      <p>Uno crea il tavolo e gli altri entrano dal loro telefono con il codice di 4 lettere.</p>
-      <div class="row"><button class="sec" id="online">Gioca online</button></div>` : ''}`;
+      <div class="row"><button class="${onlineOK ? 'sec' : ''}" id="go">Inizia: 20 secondi per memorizzare</button></div>`;
     if (onlineOK) $('online').onclick = () => enterOnline();
     $('go').onclick = () => {
       const old = state.players;
@@ -421,6 +424,41 @@ input[type=text] {
   const code4 = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
   const fresh = s => s && s.ts && Date.now() - s.ts < SAVE_MAX_AGE;
 
+  // ---- invito: un link con il codice del tavolo, da mandare su WhatsApp o con la condivisione del telefono ----
+  const GAME = 'Poker a Memoria';
+  let inviteCode = (() => { const t = new URLSearchParams(location.search).get('t'); return t && /^[A-Za-z]{4}$/.test(t) ? t.toUpperCase() : null; })();
+  const inviteUrl = code => location.origin + location.pathname + '?t=' + code;
+  // accetta il codice di 4 lettere oppure un link d'invito incollato
+  const readCode = v => { const m = String(v).match(/[?&]t=([A-Za-z]{4})/); return (m ? m[1] : String(v).trim()).toUpperCase(); };
+  function inviteHtml(code) {
+    return `<p><b style="color:var(--fg)">Invita gli amici:</b> manda il link, lo aprono, scrivono il nome e sono al tavolo.</p>
+      <div class="row"><button class=" wa" id="wa">Invia su WhatsApp</button><button class="sec" id="share">${navigator.share ? 'Condividi…' : 'Copia il link'}</button></div>
+      <p class="link" id="invlink">${esc(inviteUrl(code))}</p>`;
+  }
+  function bindInvite(code) {
+    const url = inviteUrl(code), text = `Vieni a giocare a ${GAME} con me! Apri il link e scrivi il tuo nome:`;
+    // in una nuova scheda: questa pagina deve restare aperta, altrimenti il tavolo si chiude
+    $('wa').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), '_blank', 'noopener'); };
+    $('share').onclick = async () => {
+      if (navigator.share) { try { await navigator.share({ title: GAME, text, url }); } catch (e) {} return; }
+      try { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copiato!'; }
+      catch (e) { const r = document.createRange(); r.selectNodeContents($('invlink')); getSelection().removeAllRanges(); getSelection().addRange(r); }
+    };
+  }
+  function invited() {
+    msg.textContent = 'Sei invitato';
+    panel.innerHTML = `<h2>Ti hanno invitato al tavolo</h2>
+      <p>Tavolo <b class="code">${inviteCode}</b>. Scrivi il tuo nome e tocca Entra.</p>
+      <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" autocomplete="nickname" value="${esc(nick())}">
+      <div class="row"><button class="" id="go">Entra al tavolo</button></div>
+      <div class="row"><button class="sec" id="mine">No, crea un tavolo mio</button></div>`;
+    const go = () => { const n = $('nick').value.trim(); if (!n) return $('nick').focus(); saveNick(n); joinTable(inviteCode, n); };
+    $('go').onclick = go;
+    $('nick').onkeydown = e => { if (e.key === 'Enter') go(); };
+    $('mine').onclick = () => { inviteCode = null; try { history.replaceState(null, '', location.pathname); } catch (e) {} setup(); };
+    if (!nick()) $('nick').focus();
+  }
+
   async function keepAwake() {
     try { if ('wakeLock' in navigator && !wakeLock && document.visibilityState === 'visible') { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } } catch (e) {}
   }
@@ -430,14 +468,14 @@ input[type=text] {
     panel.innerHTML = `<h2>Gioco online</h2>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">
       <div class="row"><button id="host">Crea un tavolo</button></div>
-      <p>Oppure entra nel tavolo di un amico con il suo codice:</p>
-      <div class="row"><input type="text" id="code" maxlength="4" placeholder="Codice" style="max-width:120px;text-transform:uppercase"><button class="sec" id="join">Entra</button></div>
+      <p>Hai solo il codice di 4 lettere? Scrivilo qui:</p>
+      <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="sec" id="join">Entra</button></div>
       <div class="row"><button class="sec" id="back">Indietro</button></div>`;
     $('back').onclick = setup;
     $('host').onclick = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); createTable(n); };
     $('join').onclick = () => {
       const n = $('nick').value.trim() || 'Giocatore'; saveNick(n);
-      const c = $('code').value.trim().toUpperCase();
+      const c = readCode($('code').value);
       if (c.length !== 4) { $('code').focus(); return; }
       joinTable(c, n);
     };
@@ -611,7 +649,7 @@ input[type=text] {
     let done = false;
     const fail = why => {
       if (done || peer !== me) return; done = true;
-      if (!everConnected && why === 'notfound') return netError(`Non trovo il tavolo ${esc(joinCode)}. Controlla il codice: chi l'ha creato deve tenere la pagina aperta.`, true);
+      if (!everConnected && why === 'notfound') return netError(`Non trovo il tavolo ${esc(joinCode)}. Chi l'ha creato deve tenere la pagina aperta. Se il link o il codice è vecchio, chiedine uno nuovo.`, true);
       reconnectLater();
     };
     const t = setTimeout(() => fail(everConnected ? 'timeout' : 'notfound'), 12000);
@@ -725,10 +763,10 @@ input[type=text] {
       state.sixteen = []; state.commons = []; grid.innerHTML = ''; renderCommons();
       msg.textContent = 'Tavolo online';
       panel.innerHTML = `<h2>Al tavolo</h2>${codeLine}
-        <p>Gli amici aprono questa pagina, toccano Gioca online e scrivono il codice.</p>
+        ${inviteHtml(pub.code)}
         <p>Seduti: ${ids.map(id => esc(nameOf(id))).join(', ')}</p>
         <div class="row"><button id="deal">Distribuisci le carte</button>${exitBtn}</div>`;
-      $('deal').onclick = () => act({ type: 'deal', round: pub.round }); bindExit(); return;
+      $('deal').onclick = () => act({ type: 'deal', round: pub.round }); bindInvite(pub.code); bindExit(); return;
     }
     state.sixteen = pub.sixteen; state.commons = pub.commons;
     const round = pub.round;
@@ -810,7 +848,8 @@ input[type=text] {
   }
 
   setup();
-  autoResume();
+  const j0 = store.get('pm-join');
+  if (onlineOK && inviteCode && !(fresh(j0) && j0.code === inviteCode)) invited(); else autoResume();
 })();
 </script>
 </body>

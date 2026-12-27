@@ -53,6 +53,8 @@ button:disabled.btn { opacity: .4; cursor: not-allowed; }
 button:focus-visible, input:focus-visible { outline: 3px solid var(--good); outline-offset: 2px; }
 input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var(--fg); border: 1px solid rgba(247,235,224,.25); border-radius: 8px; padding: 9px 10px; width: 100%; min-width: 0; }
 .code { font-family: var(--display); font-size: 22px; color: var(--accent); letter-spacing: .12em; }
+.wa { background: #25d366 !important; color: #0b1a10 !important; }
+.link { font-size: 13px; overflow-wrap: anywhere; background: rgba(247,235,224,.06); border-radius: 8px; padding: 8px 10px; user-select: all; -webkit-user-select: all; }
 .rules { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .rules summary { cursor: pointer; font-weight: 700; color: var(--fg); }
 @media (prefers-reduced-motion: reduce) { .card.sel { transform: none; } }
@@ -184,6 +186,40 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
   function act(m) { if (isHost) hostHandle('host', m); else if (hostConn && hostConn.open) hostConn.send(m); }
 
   // ======== rete ========
+  // ---- invito: un link con il codice del tavolo, da mandare su WhatsApp o con la condivisione del telefono ----
+  const GAME = 'Il Solitario Più Basso';
+  let inviteCode = (() => { const t = new URLSearchParams(location.search).get('t'); return t && /^[A-Za-z]{4}$/.test(t) ? t.toUpperCase() : null; })();
+  const inviteUrl = code => location.origin + location.pathname + '?t=' + code;
+  // accetta il codice di 4 lettere oppure un link d'invito incollato
+  const readCode = v => { const m = String(v).match(/[?&]t=([A-Za-z]{4})/); return (m ? m[1] : String(v).trim()).toUpperCase(); };
+  function inviteHtml(code) {
+    return `<p><b style="color:var(--fg)">Invita gli amici:</b> manda il link, lo aprono, scrivono il nome e sono al tavolo.</p>
+      <div class="row"><button class="btn wa" id="wa">Invia su WhatsApp</button><button class="btn sec" id="share">${navigator.share ? 'Condividi…' : 'Copia il link'}</button></div>
+      <p class="link" id="invlink">${esc(inviteUrl(code))}</p>`;
+  }
+  function bindInvite(code) {
+    const url = inviteUrl(code), text = `Vieni a giocare a ${GAME} con me! Apri il link e scrivi il tuo nome:`;
+    // in una nuova scheda: questa pagina deve restare aperta, altrimenti il tavolo si chiude
+    $('wa').onclick = () => { window.open('https://wa.me/?text=' + encodeURIComponent(text + ' ' + url), '_blank', 'noopener'); };
+    $('share').onclick = async () => {
+      if (navigator.share) { try { await navigator.share({ title: GAME, text, url }); } catch (e) {} return; }
+      try { await navigator.clipboard.writeText(url); $('share').textContent = 'Link copiato!'; }
+      catch (e) { const r = document.createRange(); r.selectNodeContents($('invlink')); getSelection().removeAllRanges(); getSelection().addRange(r); }
+    };
+  }
+  function invited() {
+    msg.textContent = 'Sei invitato';
+    panel.innerHTML = `<h2>Ti hanno invitato al tavolo</h2>
+      <p>Tavolo <b class="code">${inviteCode}</b>. Scrivi il tuo nome e tocca Entra.</p>
+      <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" autocomplete="nickname" value="${esc(nick())}">
+      <div class="row"><button class="btn" id="go">Entra al tavolo</button></div>
+      <div class="row"><button class="btn sec" id="mine">No, crea un tavolo mio</button></div>`;
+    const go = () => { const n = $('nick').value.trim(); if (!n) return $('nick').focus(); saveNick(n); joinTable(inviteCode, n); };
+    $('go').onclick = go;
+    $('nick').onkeydown = e => { if (e.key === 'Enter') go(); };
+    $('mine').onclick = () => { inviteCode = null; try { history.replaceState(null, '', location.pathname); } catch (e) {} lobby(); };
+    if (!nick()) $('nick').focus();
+  }
   function lobby() {
     msg.textContent = 'Gioco online'; rnd.textContent = ''; seatsEl.innerHTML = '';
     if (typeof Peer === 'undefined') {
@@ -192,11 +228,11 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     panel.innerHTML = `<h2>Siediti al tavolo</h2>
       <input type="text" id="nick" maxlength="16" placeholder="Il tuo nome" value="${esc(nick())}">
       <div class="row"><button class="btn" id="host">Crea un tavolo</button></div>
-      <p>Oppure entra nel tavolo di un amico con il suo codice:</p>
-      <div class="row"><input type="text" id="code" maxlength="4" placeholder="Codice" style="max-width:120px;text-transform:uppercase"><button class="btn sec" id="join">Entra</button></div>`;
+      <p>Hai ricevuto un link? Aprilo e basta. Hai solo il codice di 4 lettere? Scrivilo qui:</p>
+      <div class="row"><input type="text" id="code" maxlength="80" placeholder="Codice" autocomplete="off" autocapitalize="characters" spellcheck="false" style="max-width:140px;text-transform:uppercase"><button class="btn sec" id="join">Entra</button></div>`;
     const name = () => { const n = $('nick').value.trim() || 'Giocatore'; saveNick(n); return n; };
     $('host').onclick = () => createTable(name());
-    $('join').onclick = () => { const c = $('code').value.trim().toUpperCase(); if (c.length !== 4) return $('code').focus(); joinTable(c, name()); };
+    $('join').onclick = () => { const c = readCode($('code').value); if (c.length !== 4) return $('code').focus(); joinTable(c, name()); };
   }
 
   function netError(text) {
@@ -225,7 +261,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
 
   function joinTable(code, name) {
     isHost = false; panel.innerHTML = `<p>Mi collego al tavolo ${esc(code)}…</p>`;
-    const lost = `Non trovo il tavolo ${esc(code)}. Controlla il codice: chi l'ha creato deve tenere la pagina aperta.`;
+    const lost = `Non trovo il tavolo ${esc(code)}. Chi l'ha creato deve tenere la pagina aperta. Se il link o il codice è vecchio, chiedine uno nuovo.`;
     peer = new Peer();
     peer.on('open', id => {
       myId = id;
@@ -286,10 +322,11 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
       msg.textContent = 'Si aspettano i giocatori';
       const n = pub.order.filter(id => pub.players[id].online).length;
       panel.innerHTML = `<h2>Al tavolo</h2>${codeLine}
-        <p>Gli amici aprono questa pagina e scrivono il codice. Servono almeno 3 giocatori: se siete in pochi, aggiungi un diavoletto del computer.</p>
+        ${inviteHtml(pub.code)}
+        <p>Servono almeno 3 giocatori: se siete in pochi, aggiungi un diavoletto del computer.</p>
         <div class="row">${isHost ? `<button class="btn" id="start" ${n >= 3 ? '' : 'disabled'}>Inizia la partita</button><button class="btn sec" id="cpu" ${n < 8 ? '' : 'disabled'}>Aggiungi un diavoletto</button>` : '<p>Aspetta che chi ha creato il tavolo inizi la partita.</p>'}${exit}</div>`;
       if (isHost) { $('start').onclick = () => act({ type: 'start' }); $('cpu').onclick = () => act({ type: 'cpu' }); }
-      bindExit(); return;
+      bindInvite(pub.code); bindExit(); return;
     }
     if (!playing) {
       msg.textContent = 'Partita in corso';
@@ -344,7 +381,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     bindExit();
   }
 
-  lobby();
+  if (inviteCode && typeof Peer !== 'undefined') invited(); else lobby();
 })();
 </script>
 </body>
