@@ -10,6 +10,7 @@ Giochi semplici da fare con gli amici, ognuno dal proprio telefono.
 - **L'Alveare** (`l-alveare.html`): 19 esagoni numerati da memorizzare, poi 3 caselle in fila che fanno il numero uscito.
 - **L'Asta del Diavolo** (`asta-diavolo.html`): offerte segrete per scrigni; solo il guardiano sa se sono tesori o maledetti.
 - **Il Traditore** (`il-traditore.html`): tutti conoscono il numero tranne uno; un indizio a testa e poi si vota.
+- **La Discesa del Diavolo** (`la-discesa.html`): griglia 5×5 di numeri e fiamme da memorizzare, poi si scende a griglia coperta per arrivare al numero del Diavolo senza superarlo. Da soli contro il Diavolo o in gruppo.
 
 Ogni giocatore sceglie un nome e un'icona.
 
