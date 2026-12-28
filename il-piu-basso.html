@@ -65,6 +65,7 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
 .avb.on { box-shadow: 0 0 0 3px var(--accent); transform: scale(1.08); }
 @media (prefers-reduced-motion: reduce) { .avb.on { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .card.sel { transform: none; } }
+.hint { font-size: 13px; opacity: .8; }
 </style>
 </head>
 <body>
@@ -218,7 +219,8 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
   function inviteHtml(code) {
     return `<p><b style="color:var(--fg)">Invita gli amici:</b> manda il link, lo aprono, scrivono il nome e sono al tavolo.</p>
       <div class="row"><button class="btn wa" id="wa">Invia su WhatsApp</button><button class="btn sec" id="share">${navigator.share ? 'Condividi…' : 'Copia il link'}</button></div>
-      <p class="link" id="invlink">${esc(inviteUrl(code))}</p>`;
+      <p class="link" id="invlink">${esc(inviteUrl(code))}</p>
+      <p class="hint">Dopo aver mandato il link torna su questa pagina e tienila aperta: il tavolo vive sul tuo telefono.</p>`;
   }
   function bindInvite(code) {
     const url = inviteUrl(code), text = `Vieni a giocare a ${GAME} con me! Apri il link e scrivi il tuo nome:`;
@@ -275,38 +277,86 @@ input[type=text] { font: 600 15px var(--body); background: var(--bg); color: var
     $('back').onclick = () => { leave(); lobby(); };
   }
 
+  // Il tavolo esiste finché il telefono di chi l'ha creato resta collegato al server dei codici.
+  // Se passa a un'altra app (per esempio WhatsApp per mandare l'invito), il telefono mette in pausa la pagina
+  // e il collegamento cade: qui si ricollega da solo, sempre con lo stesso codice.
+  function keepTable(me) {
+    const again = () => { if (peer === me && me.disconnected && !me.destroyed) { try { me.reconnect(); } catch (e) {} } };
+    me.on('disconnected', () => setTimeout(again, 1000));
+    const iv = setInterval(() => { if (peer !== me || me.destroyed) return clearInterval(iv); again(); }, 3000);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && isHost && peer && peer.disconnected && !peer.destroyed) { try { peer.reconnect(); } catch (e) {} }
+  });
+
   function createTable(name, tries = 0) {
     isHost = true; panel.innerHTML = '<p>Creo il tavolo…</p>';
     const code = code4();
-    peer = new Peer(PREFIX + code);
+    const me = peer = new Peer(PREFIX + code);
+    let opened = false;
+    keepTable(me);
     peer.on('open', () => {
+      if (opened) return; // arriva di nuovo dopo ogni ricollegamento: il tavolo c'è già
+      opened = true;
       myId = 'host'; H.code = code;
       H.players = { host: { name, av: myAv, score: 0, hand: fullHand(), online: true } }; H.order = ['host'];
       peer.on('connection', conn => {
         conn.on('data', m => hostHandle(conn.peer, m, conn));
-        conn.on('close', () => { if (H.players[conn.peer]) H.players[conn.peer].online = false; delete H.conns[conn.peer]; broadcast(); });
+        conn.on('close', () => { if (H.conns[conn.peer] && H.conns[conn.peer] !== conn) return; if (H.players[conn.peer]) H.players[conn.peer].online = false; delete H.conns[conn.peer]; broadcast(); });
       });
       broadcast();
     });
     peer.on('error', e => {
+      if (peer !== me || opened) return; // tavolo già aperto: keepTable lo ricollega, con lo stesso codice
       if (e.type === 'unavailable-id' && tries < 5) { peer.destroy(); return createTable(name, tries + 1); }
       netError('Non riesco a creare il tavolo. Controlla la connessione e riprova.');
     });
   }
 
+  // Chi entra non si arrende subito: se il tavolo non risponde (chi l'ha creato è su WhatsApp per mandare
+  // l'invito, o la rete è lenta) riprova per 2 minuti. Se il collegamento cade a partita iniziata, si ricollega
+  // con lo stesso id e chi ha creato il tavolo gli ridà il suo posto.
+  const JOIN_WAIT = 120000;
   function joinTable(code, name) {
-    isHost = false; panel.innerHTML = `<p>Mi collego al tavolo ${esc(code)}…</p>`;
-    const lost = `Non trovo il tavolo ${esc(code)}. Chi l'ha creato deve tenere la pagina aperta. Se il link o il codice è vecchio, chiedine uno nuovo.`;
-    peer = new Peer();
-    peer.on('open', id => {
-      myId = id;
-      hostConn = peer.connect(PREFIX + code, { reliable: true });
-      const t = setTimeout(() => netError(lost), 10000);
-      hostConn.on('open', () => { clearTimeout(t); hostConn.send({ type: 'join', name, av: myAv }); });
-      hostConn.on('data', m => { clearTimeout(t); if (m.type === 'state') { pub = m.state; render(); } });
-      hostConn.on('close', () => netError('Il tavolo è stato chiuso: chi l\'ha creato è uscito o ha perso la connessione.'));
+    isHost = false; practice = false; panel.innerHTML = `<p>Mi collego al tavolo ${esc(code)}…</p>`;
+    const lost = `Non trovo il tavolo ${esc(code)}. Chi l'ha creato deve tenere aperta la pagina del gioco. Se il link o il codice è vecchio, chiedine uno nuovo.`;
+    const me = peer = new Peer();
+    let t0 = Date.now(), timer = null, joined = false, ever = false, started = false;
+    const waiting = () => {
+      if (ever) { msg.textContent = 'Collegamento perso, mi ricollego…'; return; }
+      panel.innerHTML = `<p>Il tavolo <b class="code">${esc(code)}</b> non risponde ancora, aspetto…</p>
+        <p>Chi l'ha creato deve tornare sulla pagina del gioco: se è ancora su WhatsApp, deve riaprire il browser.</p>
+        <div class="row"><button class="btn sec" id="back">Lascia perdere</button></div>`;
+      $('back').onclick = () => { leave(); lobby(); };
+    };
+    const retry = () => {
+      if (peer !== me || joined) return;
+      if (Date.now() - t0 > (ever ? 60000 : JOIN_WAIT)) return netError(ever ? 'Il tavolo è stato chiuso: chi l\'ha creato è uscito o ha perso la connessione.' : lost);
+      waiting(); clearTimeout(timer); timer = setTimeout(attempt, 3000);
+    };
+    const attempt = () => {
+      if (peer !== me || joined || me.destroyed) return;
+      if (me.disconnected) { try { me.reconnect(); } catch (e) {} return retry(); }
+      if (!me.open) return retry();
+      const c = me.connect(PREFIX + code, { reliable: true });
+      const t = setTimeout(() => { try { c.close(); } catch (e) {} retry(); }, 10000);
+      c.on('open', () => {
+        clearTimeout(t); if (peer !== me) return;
+        joined = true; ever = true; hostConn = c; c.send({ type: 'join', name, av: myAv });
+      });
+      c.on('data', m => { if (peer !== me) return; if (m.type === 'state') { pub = m.state; render(); } });
+      c.on('close', () => {
+        clearTimeout(t); if (peer !== me) return;
+        if (hostConn === c) { hostConn = null; joined = false; t0 = Date.now(); }
+        retry();
+      });
+    };
+    me.on('open', id => { myId = id; if (!started) { started = true; attempt(); } });
+    me.on('error', e => {
+      if (peer !== me) return;
+      if (e.type === 'peer-unavailable' || me.open || started) return retry();
+      netError('Problema di connessione. Riprova.');
     });
-    peer.on('error', e => netError(e.type === 'peer-unavailable' ? lost : 'Problema di connessione. Riprova.'));
   }
 
   // prova da soli: il tavolo resta su questo telefono, gli altri sono diavoletti del computer
