@@ -188,6 +188,9 @@
   }
   // quando il telefono riapre la pagina, ricollego subito i server senza aspettare
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') live.forEach(p => { try { if (!p.destroyed) p.reconnect(); } catch (e) {} }); });
+  // la pagina si chiude (o si cambia pagina): saluto subito gli altri, così chi ha creato il tavolo
+  // sa che sono uscito senza aspettare 15 secondi
+  window.addEventListener('pagehide', () => live.forEach(p => Object.values(p._conns).forEach(c => { try { c.close(); } catch (e) {} })));
   const live = new Set();
   window.Peer = class extends Peer { constructor(a, b) { super(a, b); live.add(this); this.on('close', () => live.delete(this)); } };
 })();
