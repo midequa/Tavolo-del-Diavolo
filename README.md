@@ -16,7 +16,7 @@ Ogni giocatore sceglie un nome e un'icona.
 
 ## Come si gioca
 
-Apri il sito, scegli un gioco e crea un tavolo: gli altri entrano con il codice di 4 lettere. Non servono account; i telefoni si collegano direttamente tra loro.
+Apri il sito, scegli un gioco e crea un tavolo: gli altri entrano con il codice di 4 lettere. Non servono account. I telefoni si scambiano i messaggi attraverso due server pubblici gratuiti (MQTT su WebSocket sicuro, vedi `rete.js`), quindi il gioco funziona anche con i dati del telefono.
 
 ## Pubblicazione
 
